@@ -4,14 +4,15 @@ I missed Windows Notepad after switching to a Mac, so I built the notepad I want
 
 Notepad for Mac is a native macOS app for quick notes and plain-text files. Write in a simple editor, open a tab when you need another note, and turn on writing tools in Settings when you want them.
 
-**[Download Notepad 1.5 preview for Mac (.dmg)](https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.5.0-preview/Notepad-1.5-preview.dmg)**  
+**[Download Notepad 1.6 preview for Mac (.dmg)](https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.6.0-preview/Notepad-1.6-preview.dmg)**
+
 macOS 13 Ventura or later · Apple silicon and Intel · [Installation instructions](#install)
 
 This started as something I built for myself. I’m sharing it for anyone who wants the same experience, and anyone who wants to help improve it. Bug reports, feature ideas, and pull requests are welcome.
 
 ## Settings and writing
 
-Builds from the current source start with plain text and the system appearance. Open **Notepad → Settings…** or press **⌘,** to choose what to enable.
+Notepad starts with plain text and the system appearance. Open **Notepad → Settings…** or press **⌘,** to choose what to enable.
 
 - **Markdown formatting** enables live Markdown, the corresponding Format commands, and Paste as Markdown.
 - **Checkboxes** enables interactive task lists independently of Markdown. **Move completed checkboxes to the bottom** groups finished tasks below unfinished tasks when you toggle a checkbox.
@@ -30,15 +31,15 @@ Notepad runs on macOS 13 Ventura or later. The disk image includes one app for b
 
 ### Install from a disk image
 
-1. Use the download link above, or open the [1.5 preview release](https://github.com/kudala-bharani/notepad-for-mac/releases/tag/v1.5.0-preview) and click **Notepad-1.5-preview.dmg** under **Assets**.
+1. Use the download link above, or open the [1.6 preview release](https://github.com/kudala-bharani/notepad-for-mac/releases/tag/v1.6.0-preview) and click **Notepad-1.6-preview.dmg** under **Assets**.
 2. Double-click the `.dmg` in Finder. Drag **Notepad** onto the **Applications** shortcut in the window.
 3. Eject the disk image in Finder, then open **Notepad** from Applications. You can delete the downloaded disk image after that.
 
-**Updating a previous installation?** Quit Notepad with **⌘Q** first. Drag the app from the disk image into the folder that contains your existing copy and choose **Replace**. The source installer uses your home Applications folder. To open it in Finder, press **⇧⌘G**, enter `~/Applications`, and press Return. Your tabs and drafts are stored separately and reopen with the updated app.
+**Updating a previous installation?** Quit Notepad with **⌘Q** first. Drag the app from the disk image into the folder that contains your existing copy and choose **Replace**. The source installer uses your home Applications folder. To open it in Finder, press **⇧⌘G**, enter `~/Applications`, and press Return. Your tabs and drafts are stored separately. Bring them back with **File → Restore Saved Tabs**, or turn on automatic restore in Settings.
 
 ### If Apple can’t verify Notepad on first launch
 
-The initial 1.5 DMG hasn’t been notarized by Apple, so macOS may say it can’t verify the developer or check Notepad for malicious software. If you downloaded the DMG from this GitHub repository and trust the build, you can approve this copy of Notepad.
+The preview uses a local signature. macOS may ask you to approve this copy of Notepad on first launch.
 
 1. Open **Notepad** from your Applications folder. If the verification alert appears, dismiss it with **Done** or **Cancel**.
 2. Open **Apple menu → System Settings → Privacy & Security** and scroll to **Security**. Find the entry for **Notepad** and choose **Open Anyway**. On some macOS versions, click **Open** first.
