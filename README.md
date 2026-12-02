@@ -2,21 +2,25 @@
 
 I missed Windows Notepad after switching to a Mac, so I built the notepad I wanted.
 
-Write anything, open a few tabs, close the app, and come back to your drafts later. Notepad for Mac is a native macOS app with automatic session restore, themes, and Markdown that formats as you type.
+Notepad for Mac is a native macOS app for quick notes and plain-text files. Write in a simple editor, open a tab when you need another note, and turn on writing tools in Settings when you want them.
 
 **[Download Notepad 1.5 preview for Mac (.dmg)](https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.5.0-preview/Notepad-1.5-preview.dmg)**  
 macOS 13 Ventura or later · Apple silicon and Intel · [Installation instructions](#install)
 
 This started as something I built for myself. I’m sharing it for anyone who wants the same experience, and anyone who wants to help improve it. Bug reports, feature ideas, and pull requests are welcome.
 
-## What it does
+## Settings and writing
 
-- Keeps open tabs and drafts when you quit and reopen the app.
-- Formats headings, bold, italics, quotes, strikethrough, links, and code as you type.
-- Supports checkboxes that strike through completed tasks and move them below unfinished tasks in the same list.
-- Creates nested lists with Tab and Shift-Tab.
-- Offers System, Light, Dark, and Paper themes, with saved font and text-size choices.
-- Opens and saves plain-text and Markdown files, with Find and a separate undo history for each open tab.
+Builds from the current source start with plain text and the system appearance. Open **Notepad → Settings…** or press **⌘,** to choose what to enable.
+
+- **Markdown formatting** enables live Markdown, the corresponding Format commands, and Paste as Markdown.
+- **Checkboxes** enables interactive task lists independently of Markdown. **Move completed checkboxes to the bottom** groups finished tasks below unfinished tasks when you toggle a checkbox.
+- **Wrap long lines** fits long lines to the editor width.
+- **Restore tabs and drafts on launch** opens previous tabs automatically. **File → Restore Saved Tabs** brings drafts back whenever automatic restore is off.
+- **Always show the tab bar** keeps the bar visible when you have one tab. The bar appears automatically when you open more tabs.
+- **Appearance** offers System, Light, Dark, and Paper themes, with font and text-size controls.
+
+File opening and saving, Find, and separate undo history for each tab are available in the plain editor. Drafts and their saved formatting remain available when optional tools are off.
 
 The app is written in Objective-C using AppKit and Foundation. Notes are stored on your Mac, and the source builds with Apple’s tools.
 
@@ -53,7 +57,7 @@ If Terminal asks for Apple’s Command Line Tools, run `xcode-select --install` 
 
 ## Writing and formatting
 
-Formatting works in the editor as you type. The **Format** menu also lets you apply paragraph and inline styles to existing text.
+With **Markdown formatting** on, Notepad formats Markdown as you type. The **Format** menu also lets you apply paragraph and inline styles to existing text. The checkbox shortcut works when **Checkboxes** is on.
 
 | Type or press | Result |
 | --- | --- |
@@ -72,11 +76,11 @@ Formatting works in the editor as you type. The **Format** menu also lets you ap
 | A word between single backticks | Inline code. |
 | Three backticks on a line, then Return | Code block. Type three backticks on their own line and press Return to finish. |
 
-Return continues a list at its current level. On an empty nested item, Return moves back one level. On an empty top-level item, Return ends the list. A completed checkbox moves within its uninterrupted task list, keeping any nested children with it.
+Return continues an enabled list at its current level. On an empty nested item, Return moves back a level. On an empty top-level item, Return ends the list. With completed-item sorting on, changing a checkbox's state may move it within its uninterrupted task list, keeping any nested children with it.
 
 When writing between prewritten emphasis markers, press Right Arrow or Escape to finish that typing style. Live typing accepts `__italic__` as a convenience. Opening a Markdown file follows the usual convention that double underscores mean bold.
 
-**Edit → Paste as Markdown** formats supported Markdown from your clipboard. Ordinary paste inserts the clipboard text literally. Saving as `.md` preserves supported formatting as Markdown. Saving as `.txt` writes the visible plain text.
+**Edit → Paste as Markdown** formats supported Markdown from your clipboard. Ordinary paste inserts the clipboard text literally. Markdown files opened with formatting off start as source text. Saving as `.md` preserves supported formatting as Markdown. Saving as `.txt` writes the visible text.
 
 ## Shortcuts and appearance
 
@@ -93,11 +97,11 @@ When writing between prewritten emphasis markers, press Right Arrow or Escape to
 | ⌥⇧⌘V | Paste as Markdown |
 | ⌘+ or ⌘= / ⌘− / ⌘0 | Increase / decrease / reset text size |
 
-Choose a theme under **View → Theme**, a font under **View → Font**, and text size under **View → Text Size**. Comic Sans MS is used when it is installed. System and Monospaced are also available. Code stays monospaced.
+Choose the theme, font, and text size in **Notepad → Settings…**. The System font is the default. Monospaced and Comic Sans MS (when installed) are also available. Code stays monospaced.
 
 ## Drafts and files
 
-Open tabs and their formatting are saved in `~/Library/Application Support/com.kudala.notepad/session.json`. This draft data is separate from the installed app, so updating the app preserves it. Closing a tab is a separate action from quitting the app; **⇧⌘T** reopens recently closed tabs.
+Open tabs and their formatting are saved in `~/Library/Application Support/com.kudala.notepad/session.json`. This draft data is separate from the installed app, so updating the app preserves it. Use **File → Restore Saved Tabs** for drafts from previous launches, or **⇧⌘T** to reopen a recently closed tab.
 
 Use **⌘S** when you want a file outside the app. Edits to an opened file remain in the draft session until you explicitly save the file. Theme, font, and text-size preferences use macOS user defaults.
 

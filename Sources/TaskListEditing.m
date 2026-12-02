@@ -89,7 +89,8 @@ static NSUInteger MappedPosition(NSUInteger position, BOOL preferPrevious,
 
 NSAttributedString *NPTaskListByToggling(NSAttributedString *document, NPBlockStyle trailingBlock,
                                         NSUInteger trailingListLevel, NSRange selection,
-                                        NSUInteger targetParagraphLocation, NSRange *replacementRange,
+                                        NSUInteger targetParagraphLocation, BOOL sortCompletedTasks,
+                                        NSRange *replacementRange,
                                         NSRange *newSelection, NPBlockStyle *newTrailingBlock,
                                         NSUInteger *newTrailingListLevel) {
     *newTrailingBlock = trailingBlock;
@@ -156,9 +157,13 @@ NSAttributedString *NPTaskListByToggling(NSAttributedString *document, NPBlockSt
         index = next;
     }
 
-    NSMutableArray<NPTaskUnit *> *ordered = [NSMutableArray arrayWithCapacity:units.count];
-    for (NPTaskUnit *unit in units) if (unit.style == NPBlockTaskUnchecked) [ordered addObject:unit];
-    for (NPTaskUnit *unit in units) if (unit.style == NPBlockTaskChecked) [ordered addObject:unit];
+    NSArray<NPTaskUnit *> *ordered = units;
+    if (sortCompletedTasks) {
+        NSMutableArray<NPTaskUnit *> *sorted = [NSMutableArray arrayWithCapacity:units.count];
+        for (NPTaskUnit *unit in units) if (unit.style == NPBlockTaskUnchecked) [sorted addObject:unit];
+        for (NPTaskUnit *unit in units) if (unit.style == NPBlockTaskChecked) [sorted addObject:unit];
+        ordered = sorted;
+    }
 
     NSMutableAttributedString *result = [[NSMutableAttributedString alloc] initWithString:@""];
     NSUInteger originalStart = paragraphs[first].range.location;

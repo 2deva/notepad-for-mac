@@ -5,6 +5,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface NPLiveEditor : NSTextView
 @property (nonatomic, strong) NSUndoManager *tabUndoManager;
+@property (nonatomic, readonly) BOOL markdownEnabled;
+@property (nonatomic, readonly) BOOL checkboxesEnabled;
+- (void)configureMarkdownEnabled:(BOOL)markdownEnabled checkboxesEnabled:(BOOL)checkboxesEnabled
+               sortCompletedTasks:(BOOL)sortCompletedTasks;
 - (void)loadDocument:(NSAttributedString *)document trailingBlock:(NPBlockStyle)trailingBlock
           listLevel:(NSUInteger)listLevel;
 - (NSDictionary *)formattingSnapshot;

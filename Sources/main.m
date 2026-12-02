@@ -2,30 +2,14 @@
 #import "EditorTypography.h"
 #import "LiveEditor.h"
 #import "LiveMarkdown.h"
+#import "NotepadSettings.h"
 #import "SessionStore.h"
-
-typedef NS_ENUM(NSInteger, NPTheme) {
-    NPThemeSystem,
-    NPThemeLight,
-    NPThemeDark,
-    NPThemePaper,
-};
-
-static NSString *const NPThemeDefaultsKey = @"NotepadTheme";
-static NSString *const NPTextSizeDefaultsKey = @"NotepadTextSize";
-static NSString *const NPFontDefaultsKey = @"NotepadFont";
 
 static NSUInteger SavedListLevel(NSDictionary *formatting) {
     id value = formatting[@"trailingListLevel"];
     if (![value isKindOfClass:NSNumber.class] || [value integerValue] < 0) return 0;
     return MIN(NPMaxListLevel, [value unsignedIntegerValue]);
 }
-
-typedef NS_ENUM(NSInteger, NPFontChoice) {
-    NPFontComicSans,
-    NPFontSystem,
-    NPFontMonospaced,
-};
 
 static NSString *NoteTitle(NPNote *note) {
     if (note.filePath) return note.filePath.lastPathComponent;
@@ -106,10 +90,24 @@ static NSDate *FileModificationDate(NSURL *url) {
 @interface NPApp : NSObject <NSApplicationDelegate, NSWindowDelegate, NSTextViewDelegate>
 @property (nonatomic, strong) NSWindow *window;
 @property (nonatomic, strong) NSView *editorHost;
+@property (nonatomic, strong) NSView *tabStrip;
+@property (nonatomic, strong) NSBox *tabSeparator;
+@property (nonatomic, strong) NSLayoutConstraint *tabStripHeight;
+@property (nonatomic, strong) NSLayoutConstraint *tabSeparatorHeight;
 @property (nonatomic, strong) NSBox *tabBarBackground;
+@property (nonatomic, strong) NPSettingsWindowController *settingsController;
+@property (nonatomic, strong) NSMenuItem *formatMenuItem;
+@property (nonatomic, strong) NSMenuItem *formatDivider;
+@property (nonatomic, strong) NSMenuItem *taskDivider;
+@property (nonatomic, strong) NSMenuItem *pasteMarkdownItem;
 @property (nonatomic) NPTheme theme;
 @property (nonatomic) CGFloat editorTextSize;
 @property (nonatomic) NPFontChoice fontChoice;
+@property (nonatomic) BOOL markdownEnabled;
+@property (nonatomic) BOOL checkboxesEnabled;
+@property (nonatomic) BOOL sortsCompletedTasks;
+@property (nonatomic) BOOL restoresTabs;
+@property (nonatomic) BOOL alwaysShowsTabs;
 @property (nonatomic, strong) NPTabScroller *tabScroller;
 @property (nonatomic, strong) NSView *tabDocument;
 @property (nonatomic, strong) NSLayoutConstraint *tabWidth;
@@ -130,18 +128,20 @@ static NSDate *FileModificationDate(NSURL *url) {
 - (void)newTab:(id)sender;
 - (void)closeTab:(id)sender;
 - (void)reopenTab:(id)sender;
+- (void)restoreSavedTabs:(id)sender;
 - (void)nextTab:(id)sender;
 - (void)previousTab:(id)sender;
 - (void)openFiles:(id)sender;
 - (void)saveFile:(id)sender;
 - (void)saveFileAs:(id)sender;
-- (void)toggleWrap:(id)sender;
-- (void)changeTheme:(NSMenuItem *)sender;
+- (void)showSettings:(id)sender;
+- (void)readSettings;
+- (void)applySettings;
+- (void)updateWordWrap:(BOOL)wrap;
 - (void)formatBlock:(NSMenuItem *)sender;
 - (void)formatInline:(NSMenuItem *)sender;
 - (void)toggleTask:(id)sender;
 - (void)changeTextSize:(NSMenuItem *)sender;
-- (void)changeEditorFont:(NSMenuItem *)sender;
 - (void)pasteMarkdown:(id)sender;
 @end
 
@@ -186,12 +186,15 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         _tabViews = [NSMutableDictionary dictionary];
         _editors = [NSMutableDictionary dictionary];
         _pendingOpenPaths = [NSMutableArray array];
-        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-        NSInteger savedTheme = [defaults integerForKey:NPThemeDefaultsKey];
-        _theme = savedTheme >= NPThemeSystem && savedTheme <= NPThemePaper ? (NPTheme)savedTheme : NPThemeSystem;
-        _editorTextSize = NPConstrainEditorTextSize([defaults doubleForKey:NPTextSizeDefaultsKey]);
-        NSInteger savedFont = [defaults integerForKey:NPFontDefaultsKey];
-        _fontChoice = savedFont >= NPFontComicSans && savedFont <= NPFontMonospaced ? (NPFontChoice)savedFont : NPFontComicSans;
+        NPRegisterSettingsDefaults(NSUserDefaults.standardUserDefaults);
+        [self readSettings];
+        if (self.restoresTabs) {
+            NSString *selectedID = _session.selectedID;
+            [_session restoreSavedNotes];
+            if (selectedID) _session.selectedID = selectedID;
+        } else {
+            [_session deferOpenNotes];
+        }
     }
     return self;
 }
@@ -203,6 +206,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NSMenu *bar = [[NSMenu alloc] initWithTitle:@""];
     NSMenu *app = Submenu(bar, @"Notepad");
     [app addItem:MenuItem(@"About Notepad", @selector(orderFrontStandardAboutPanel:), @"", 0, NSApp)];
+    [app addItem:NSMenuItem.separatorItem];
+    [app addItem:MenuItem(@"Settings…", @selector(showSettings:), @",", cmd, self)];
     [app addItem:NSMenuItem.separatorItem];
     [app addItem:MenuItem(@"Hide Notepad", @selector(hide:), @"h", cmd, NSApp)];
     [app addItem:MenuItem(@"Hide Others", @selector(hideOtherApplications:), @"h", cmd | option, NSApp)];
@@ -220,6 +225,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [file addItem:NSMenuItem.separatorItem];
     [file addItem:MenuItem(@"Close Tab", @selector(closeTab:), @"w", cmd, self)];
     [file addItem:MenuItem(@"Reopen Closed Tab", @selector(reopenTab:), @"t", cmd | shift, self)];
+    [file addItem:MenuItem(@"Restore Saved Tabs", @selector(restoreSavedTabs:), @"", 0, self)];
     [file addItem:MenuItem(@"Close Window", @selector(performClose:), @"w", cmd | shift, nil)];
 
     NSMenu *edit = Submenu(bar, @"Edit");
@@ -229,7 +235,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [edit addItem:MenuItem(@"Cut", @selector(cut:), @"x", cmd, nil)];
     [edit addItem:MenuItem(@"Copy", @selector(copy:), @"c", cmd, nil)];
     [edit addItem:MenuItem(@"Paste", @selector(paste:), @"v", cmd, nil)];
-    [edit addItem:MenuItem(@"Paste as Markdown", @selector(pasteMarkdown:), @"v", cmd | option | shift, self)];
+    self.pasteMarkdownItem = MenuItem(@"Paste as Markdown", @selector(pasteMarkdown:), @"v", cmd | option | shift, self);
+    [edit addItem:self.pasteMarkdownItem];
     [edit addItem:MenuItem(@"Select All", @selector(selectAll:), @"a", cmd, nil)];
     [edit addItem:NSMenuItem.separatorItem];
     NSMenu *find = Submenu(edit, @"Find");
@@ -244,24 +251,26 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [find addItem:previousFind];
 
     NSMenu *format = Submenu(bar, @"Format");
+    self.formatMenuItem = bar.itemArray.lastObject;
     NSMenuItem *bold = MenuItem(@"Bold", @selector(formatInline:), @"b", cmd, self);
     bold.tag = NPInlineBold;
     [format addItem:bold];
     NSMenuItem *italic = MenuItem(@"Italic", @selector(formatInline:), @"i", cmd, self);
     italic.tag = NPInlineItalic;
     [format addItem:italic];
-    [format addItem:NSMenuItem.separatorItem];
+    self.formatDivider = NSMenuItem.separatorItem;
+    [format addItem:self.formatDivider];
     NSArray<NSString *> *blocks = @[@"Body", @"Heading 1", @"Heading 2", @"Heading 3", @"Heading 4", @"Heading 5", @"Heading 6", @"Bulleted List", @"Numbered List"];
     for (NSUInteger index = 0; index < blocks.count; index++) {
         NSMenuItem *item = MenuItem(blocks[index], @selector(formatBlock:), @"", 0, self);
         item.tag = index;
         [format addItem:item];
     }
-    [format addItem:NSMenuItem.separatorItem];
+    self.taskDivider = NSMenuItem.separatorItem;
+    [format addItem:self.taskDivider];
     [format addItem:MenuItem(@"Toggle Checkbox", @selector(toggleTask:), @"", 0, self)];
 
     NSMenu *view = Submenu(bar, @"View");
-    [view addItem:MenuItem(@"Word Wrap", @selector(toggleWrap:), @"", 0, self)];
     NSMenu *textSize = Submenu(view, @"Text Size");
     NSMenuItem *increase = MenuItem(@"Increase Text Size", @selector(changeTextSize:), @"=", cmd, self);
     increase.tag = 1;
@@ -276,22 +285,6 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [textSize addItem:decrease];
     [textSize addItem:MenuItem(@"Actual Size", @selector(changeTextSize:), @"0", cmd, self)];
 
-    NSMenu *fontMenu = Submenu(view, @"Font");
-    NSArray<NSString *> *fonts = @[@"Comic Sans MS", @"System", @"Monospaced"];
-    for (NSUInteger index = 0; index < fonts.count; index++) {
-        NSMenuItem *item = MenuItem(fonts[index], @selector(changeEditorFont:), @"", 0, self);
-        item.tag = index;
-        [fontMenu addItem:item];
-    }
-
-    NSMenu *themeMenu = Submenu(view, @"Theme");
-    NSArray<NSString *> *themeTitles = @[@"System", @"Light", @"Dark", @"Paper"];
-    for (NSUInteger index = 0; index < themeTitles.count; index++) {
-        NSMenuItem *item = MenuItem(themeTitles[index], @selector(changeTheme:), @"", 0, self);
-        item.tag = index;
-        [themeMenu addItem:item];
-    }
-
     NSMenu *window = Submenu(bar, @"Window");
     [window addItem:MenuItem(@"Minimize", @selector(performMiniaturize:), @"m", cmd, nil)];
     [window addItem:MenuItem(@"Zoom", @selector(performZoom:), @"", 0, nil)];
@@ -300,6 +293,65 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [window addItem:MenuItem(@"Select Previous Tab", @selector(previousTab:), @"\t", NSEventModifierFlagControl | shift, self)];
     NSApp.mainMenu = bar;
     NSApp.windowsMenu = window;
+    [self updateFormattingMenus];
+}
+
+- (void)showSettings:(id)sender {
+    if (!self.settingsController) {
+        __weak NPApp *app = self;
+        self.settingsController = [[NPSettingsWindowController alloc]
+            initWithDefaults:NSUserDefaults.standardUserDefaults
+            settingsChanged:^{ [app applySettings]; }
+            wordWrapChanged:^(BOOL wrap) { [app updateWordWrap:wrap]; }];
+    }
+    [self.settingsController refreshWithWordWrap:self.session.wrapsLines];
+    [self.settingsController showWindow:sender];
+    [self.settingsController.window makeKeyAndOrderFront:sender];
+}
+
+- (void)readSettings {
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    NSInteger savedTheme = [defaults integerForKey:NPThemeDefaultsKey];
+    self.theme = savedTheme >= NPThemeSystem && savedTheme <= NPThemePaper ? (NPTheme)savedTheme : NPThemeSystem;
+    self.editorTextSize = NPConstrainEditorTextSize([defaults doubleForKey:NPTextSizeDefaultsKey]);
+    NSInteger savedFont = [defaults integerForKey:NPFontDefaultsKey];
+    self.fontChoice = savedFont >= NPFontComicSans && savedFont <= NPFontMonospaced ? (NPFontChoice)savedFont : NPFontSystem;
+    self.markdownEnabled = [defaults boolForKey:NPMarkdownDefaultsKey];
+    self.checkboxesEnabled = [defaults boolForKey:NPCheckboxesDefaultsKey];
+    self.sortsCompletedTasks = [defaults boolForKey:NPSortCompletedDefaultsKey];
+    self.restoresTabs = [defaults boolForKey:NPRestoreTabsDefaultsKey];
+    self.alwaysShowsTabs = [defaults boolForKey:NPAlwaysShowTabsDefaultsKey];
+}
+
+- (void)updateFormattingMenus {
+    self.pasteMarkdownItem.hidden = !self.markdownEnabled;
+    self.formatMenuItem.hidden = !self.markdownEnabled && !self.checkboxesEnabled;
+    self.formatDivider.hidden = !self.markdownEnabled;
+    self.taskDivider.hidden = !self.markdownEnabled || !self.checkboxesEnabled;
+    for (NSMenuItem *item in self.formatMenuItem.submenu.itemArray) {
+        if (item.action == @selector(formatInline:) || item.action == @selector(formatBlock:)) {
+            item.hidden = !self.markdownEnabled;
+        } else if (item.action == @selector(toggleTask:)) {
+            item.hidden = !self.checkboxesEnabled;
+        }
+    }
+}
+
+- (void)configureEditorFeatures:(NPLiveEditor *)editor {
+    [editor configureMarkdownEnabled:self.markdownEnabled
+                   checkboxesEnabled:self.checkboxesEnabled
+                  sortCompletedTasks:self.sortsCompletedTasks];
+}
+
+- (void)applySettings {
+    [self readSettings];
+    [self applyTheme];
+    [self applyEditorTypography];
+    for (NSScrollView *scroll in self.editors.allValues) {
+        [self configureEditorFeatures:(NPLiveEditor *)scroll.documentView];
+    }
+    [self updateFormattingMenus];
+    [self updateTabBarVisibility];
 }
 
 - (NSColor *)editorBackground {
@@ -330,12 +382,6 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     }
 }
 
-- (void)changeTheme:(NSMenuItem *)sender {
-    self.theme = (NPTheme)sender.tag;
-    [NSUserDefaults.standardUserDefaults setInteger:self.theme forKey:NPThemeDefaultsKey];
-    [self applyTheme];
-}
-
 - (NSString *)preferredEditorFontName {
     if (self.fontChoice == NPFontMonospaced) return nil;
     return self.fontChoice == NPFontComicSans ? NPComicSansFontName() ?: @"" : @"";
@@ -353,12 +399,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.editorTextSize = NPConstrainEditorTextSize(size);
     [NSUserDefaults.standardUserDefaults setDouble:self.editorTextSize forKey:NPTextSizeDefaultsKey];
     [self applyEditorTypography];
-}
-
-- (void)changeEditorFont:(NSMenuItem *)sender {
-    self.fontChoice = (NPFontChoice)sender.tag;
-    [NSUserDefaults.standardUserDefaults setInteger:self.fontChoice forKey:NPFontDefaultsKey];
-    [self applyEditorTypography];
+    [self.settingsController refreshWithWordWrap:self.session.wrapsLines];
 }
 
 - (void)makeWindow {
@@ -377,6 +418,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NSView *root = self.window.contentView;
     NSView *strip = [[NSView alloc] initWithFrame:NSZeroRect];
     strip.translatesAutoresizingMaskIntoConstraints = NO;
+    self.tabStrip = strip;
     NSBox *background = [[NSBox alloc] initWithFrame:NSZeroRect];
     background.boxType = NSBoxCustom;
     background.borderType = NSNoBorder;
@@ -404,6 +446,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NSBox *separator = [[NSBox alloc] initWithFrame:NSZeroRect];
     separator.boxType = NSBoxSeparator;
     separator.translatesAutoresizingMaskIntoConstraints = NO;
+    self.tabSeparator = separator;
+    self.tabStripHeight = [strip.heightAnchor constraintEqualToConstant:40];
+    self.tabSeparatorHeight = [separator.heightAnchor constraintEqualToConstant:1];
     self.editorHost = [[NSView alloc] initWithFrame:NSZeroRect];
     self.editorHost.translatesAutoresizingMaskIntoConstraints = NO;
     [root addSubview:strip];
@@ -421,7 +466,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         [strip.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
         [strip.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
         [strip.topAnchor constraintEqualToAnchor:root.topAnchor],
-        [strip.heightAnchor constraintEqualToConstant:40],
+        self.tabStripHeight,
         [background.leadingAnchor constraintEqualToAnchor:strip.leadingAnchor],
         [background.trailingAnchor constraintEqualToAnchor:strip.trailingAnchor],
         [background.topAnchor constraintEqualToAnchor:strip.topAnchor],
@@ -438,7 +483,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         [separator.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
         [separator.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
         [separator.topAnchor constraintEqualToAnchor:strip.bottomAnchor],
-        [separator.heightAnchor constraintEqualToConstant:1],
+        self.tabSeparatorHeight,
         [self.editorHost.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
         [self.editorHost.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
         [self.editorHost.topAnchor constraintEqualToAnchor:separator.bottomAnchor],
@@ -446,6 +491,15 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         [self.saveWarning.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:18],
         [self.saveWarning.bottomAnchor constraintEqualToAnchor:root.bottomAnchor constant:-8],
     ]];
+    [self updateTabBarVisibility];
+}
+
+- (void)updateTabBarVisibility {
+    BOOL showsTabs = self.alwaysShowsTabs || self.session.notes.count > 1;
+    self.tabStrip.hidden = !showsTabs;
+    self.tabSeparator.hidden = !showsTabs;
+    self.tabStripHeight.constant = showsTabs ? 40 : 0;
+    self.tabSeparatorHeight.constant = showsTabs ? 1 : 0;
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
@@ -522,11 +576,13 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     text.automaticQuoteSubstitutionEnabled = NO;
     text.automaticDashSubstitutionEnabled = NO;
     text.automaticTextReplacementEnabled = NO;
+    text.automaticLinkDetectionEnabled = NO;
     text.automaticSpellingCorrectionEnabled = NO;
     text.continuousSpellCheckingEnabled = NO;
     text.grammarCheckingEnabled = NO;
     text.smartInsertDeleteEnabled = NO;
     [text configureTextSize:self.editorTextSize fontName:[self preferredEditorFontName]];
+    [self configureEditorFeatures:text];
     text.backgroundColor = [self editorBackground];
     text.textColor = NSColor.textColor;
     text.insertionPointColor = NSColor.textColor;
@@ -538,7 +594,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NPBlockStyle trailingBlock = NPBlockBody;
     NSUInteger trailingListLevel = 0;
     NSAttributedString *document;
-    if (!note.formatting && note.needsMarkdownImport) {
+    if (self.markdownEnabled && !note.formatting.count && note.needsMarkdownImport) {
+        // Keep task metadata from the file even when checkbox controls are hidden.
         document = NPDecodeMarkdownWithListLevel(note.text, &trailingBlock, &trailingListLevel);
         note.text = document.string;
         note.needsMarkdownImport = NO;
@@ -589,6 +646,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     }
     [self.tabDocument setFrameSize:NSMakeSize(position, 32)];
     self.tabWidth.constant = position;
+    [self updateTabBarVisibility];
     [self.window.contentView layoutSubtreeIfNeeded];
 }
 
@@ -650,7 +708,14 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self saveSessionShowingError:NO];
 }
 
-- (void)closeTab:(id)sender { [self closeNote:self.visibleNote]; }
+- (void)closeTab:(id)sender {
+    NSWindow *settingsWindow = self.settingsController.window;
+    if (settingsWindow && NSApp.keyWindow == settingsWindow) {
+        [settingsWindow performClose:sender];
+        return;
+    }
+    [self closeNote:self.visibleNote];
+}
 
 - (void)reopenTab:(id)sender {
     NPNote *note = self.session.closedNotes.lastObject;
@@ -658,6 +723,20 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self.session.closedNotes removeLastObject];
     [self.session.notes addObject:note];
     [self selectNote:note];
+    [self saveSessionShowingError:NO];
+}
+
+- (void)restoreSavedTabs:(id)sender {
+    NPNote *placeholder = self.session.notes.count == 1 ? self.session.notes.firstObject : nil;
+    NPNote *restored = [self.session restoreSavedNotes];
+    if (!restored) return;
+    if (placeholder && !placeholder.dirty && !placeholder.filePath &&
+        !placeholder.text.length && !placeholder.formatting.count) {
+        [self.session.notes removeObjectIdenticalTo:placeholder];
+        [self.editors[placeholder.identifier] removeFromSuperview];
+        [self.editors removeObjectForKey:placeholder.identifier];
+    }
+    [self selectNote:restored];
     [self saveSessionShowingError:NO];
 }
 
@@ -671,8 +750,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 - (void)nextTab:(id)sender { [self cycleTabs:1]; }
 - (void)previousTab:(id)sender { [self cycleTabs:-1]; }
 
-- (void)toggleWrap:(id)sender {
-    self.session.wrapsLines = !self.session.wrapsLines;
+- (void)updateWordWrap:(BOOL)wrap {
+    self.session.wrapsLines = wrap;
     for (NSScrollView *scroll in self.editors.allValues) [self applyWrappingToEditor:scroll];
     [self scheduleSave];
 }
@@ -683,18 +762,22 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)formatBlock:(NSMenuItem *)sender {
+    if (!self.markdownEnabled) return;
     [[self activeEditor] applyBlockStyle:(NPBlockStyle)sender.tag];
 }
 
 - (void)formatInline:(NSMenuItem *)sender {
+    if (!self.markdownEnabled) return;
     [[self activeEditor] toggleInlineStyle:(NPInlineStyle)sender.tag];
 }
 
 - (void)toggleTask:(id)sender {
+    if (!self.checkboxesEnabled) return;
     [[self activeEditor] toggleTaskAtSelection];
 }
 
 - (void)pasteMarkdown:(id)sender {
+    if (!self.markdownEnabled) return;
     NPLiveEditor *editor = [self activeEditor];
     if (!editor) return;
     [self.window makeFirstResponder:editor];
@@ -702,26 +785,19 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(restoreSavedTabs:)) return self.session.savedNotes.count > 0;
     if (item.action == @selector(reopenTab:)) return self.session.closedNotes.count > 0;
     if (item.action == @selector(nextTab:) || item.action == @selector(previousTab:)) return self.session.notes.count > 1;
-    if (item.action == @selector(toggleWrap:)) item.state = self.session.wrapsLines ? NSControlStateValueOn : NSControlStateValueOff;
-    if (item.action == @selector(changeTheme:)) item.state = self.theme == item.tag ? NSControlStateValueOn : NSControlStateValueOff;
-    if (item.action == @selector(formatInline:)) return [self activeEditor].selectedRange.length > 0;
-    if (item.action == @selector(formatBlock:)) return [self activeEditor] != nil;
-    if (item.action == @selector(toggleTask:)) return [[self activeEditor] hasTaskAtSelection];
-    if (item.action == @selector(changeEditorFont:)) {
-        BOOL comicAvailable = NPComicSansFontName() != nil;
-        NPFontChoice current = self.fontChoice == NPFontComicSans && !comicAvailable ? NPFontSystem : self.fontChoice;
-        item.state = current == item.tag ? NSControlStateValueOn : NSControlStateValueOff;
-        if (item.tag == NPFontComicSans) item.title = comicAvailable ? @"Comic Sans MS" : @"Comic Sans MS (Unavailable)";
-        return item.tag != NPFontComicSans || comicAvailable;
-    }
+    if (item.action == @selector(formatInline:)) return self.markdownEnabled && [self activeEditor].selectedRange.length > 0;
+    if (item.action == @selector(formatBlock:)) return self.markdownEnabled && [self activeEditor] != nil;
+    if (item.action == @selector(toggleTask:)) return self.checkboxesEnabled && [[self activeEditor] hasTaskAtSelection];
     if (item.action == @selector(changeTextSize:)) {
         CGFloat requested = item.tag ? self.editorTextSize + item.tag : NPDefaultEditorTextSize();
         return self.editorTextSize != NPConstrainEditorTextSize(requested);
     }
     if (item.action == @selector(pasteMarkdown:)) {
-        return [self activeEditor] != nil && [NSPasteboard.generalPasteboard availableTypeFromArray:@[NSPasteboardTypeString]] != nil;
+        return self.markdownEnabled && [self activeEditor] != nil &&
+            [NSPasteboard.generalPasteboard availableTypeFromArray:@[NSPasteboardTypeString]] != nil;
     }
     return YES;
 }
@@ -731,7 +807,6 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NPLiveEditor *text = notification.object;
     self.visibleNote.text = text.string;
     self.visibleNote.formatting = [text formattingSnapshot];
-    self.visibleNote.needsMarkdownImport = NO;
     self.visibleNote.selection = text.selectedRange;
     self.visibleNote.dirty = YES;
     [self.tabViews[self.visibleNote.identifier] displayNote:self.visibleNote selected:YES];
@@ -939,16 +1014,19 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 - (void)writeNote:(NPNote *)note toURL:(NSURL *)url {
     NSError *error = nil;
     NSString *content = note.text;
-    if (NPPathUsesMarkdown(url.path)) {
+    BOOL markdownFile = NPPathUsesMarkdown(url.path);
+    BOOL preservesMarkdownSource = note.needsMarkdownImport || (!NPPathUsesMarkdown(note.filePath) && !self.markdownEnabled);
+    if (markdownFile && (note.formatting.count || !preservesMarkdownSource)) {
         NPBlockStyle trailing = NPBlockBody;
         NSAttributedString *document = NPTextWithFormatting(note.text, note.formatting, &trailing);
-        content = NPEncodeMarkdownWithListLevel(document, trailing, SavedListLevel(note.formatting));
+        content = NPEncodeMarkdownWithOptions(document, trailing, SavedListLevel(note.formatting), preservesMarkdownSource);
     }
     if (![content writeToURL:url atomically:YES encoding:note.fileEncoding error:&error]) {
         [self showError:error title:@"Couldn’t save the text file."];
         return;
     }
     note.filePath = url.path;
+    note.needsMarkdownImport = markdownFile && preservesMarkdownSource;
     note.dirty = NO;
     note.fileModificationDate = FileModificationDate(url);
     [self.tabViews[note.identifier] displayNote:note selected:note == self.visibleNote];

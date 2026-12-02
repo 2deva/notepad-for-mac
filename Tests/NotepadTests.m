@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 #import "LiveEditor.h"
 #import "LiveMarkdown.h"
+#import "NotepadSettings.h"
 #import "SessionStore.h"
 #import "TaskListEditing.h"
 
@@ -78,6 +79,58 @@ static void Type(NPLiveEditor *editor, NSString *text) {
             [editor insertText:character replacementRange:NSMakeRange(NSNotFound, 0)];
         });
     }];
+}
+
+static void TestOptionalEditorFeatures(NPLiveEditor *editor) {
+    Expect(!editor.markdownEnabled && !editor.checkboxesEnabled, @"New editors start in plain text.");
+    Load(editor, @"", NPBlockBody, 0);
+    Type(editor, @"# Heading **bold**");
+    Perform(editor, ^{ [editor insertNewline:nil]; });
+    Type(editor, @"[] Literal");
+    Expect([editor.string isEqualToString:@"# Heading **bold**\n[] Literal"],
+           @"Typing Markdown and checkbox shortcuts in a fresh editor keeps them literal.");
+    Expect(editor.formattingSnapshot.count == 0, @"Plain typing adds no formatting.");
+
+    [editor configureMarkdownEnabled:NO checkboxesEnabled:YES sortCompletedTasks:NO];
+    Load(editor, @"", NPBlockBody, 0);
+    Type(editor, @"[]First");
+    Expect([editor.string isEqualToString:@"First"] && BlockAt(editor.textStorage, 0) == NPBlockTaskUnchecked,
+           @"Checkboxes can be used without Markdown.");
+    Perform(editor, ^{ [editor insertNewline:nil]; });
+    Type(editor, @"Second");
+    Select(editor, 0);
+    Perform(editor, ^{ [editor toggleTaskAtSelection]; });
+    Expect([editor.string isEqualToString:@"First\nSecond"] && BlockAt(editor.textStorage, 0) == NPBlockTaskChecked,
+           @"Completing a checkbox in place works with sorting off.");
+    NSDictionary *checked = editor.formattingSnapshot;
+    NSRange selection = editor.selectedRange;
+    [editor configureMarkdownEnabled:NO checkboxesEnabled:NO sortCompletedTasks:YES];
+    Expect(![editor hasTaskAtSelection], @"Disabled checkboxes cannot be toggled.");
+    Expect([editor.formattingSnapshot isEqual:checked] && NSEqualRanges(editor.selectedRange, selection),
+           @"Turning a feature off preserves draft formatting and selection.");
+    Expect(![editor.textStorage attribute:NSStrikethroughStyleAttributeName atIndex:0 effectiveRange:NULL],
+           @"Disabled checkbox presentation hides the completed-task strikethrough.");
+    [editor configureMarkdownEnabled:NO checkboxesEnabled:YES sortCompletedTasks:NO];
+    Expect([editor hasTaskAtSelection] &&
+           [editor.textStorage attribute:NSStrikethroughStyleAttributeName atIndex:0 effectiveRange:NULL],
+           @"Re-enabling checkboxes restores their presentation and interaction.");
+    [editor.tabUndoManager undo];
+    Expect(BlockAt(editor.textStorage, 0) == NPBlockTaskUnchecked, @"Changing preferences preserves the tab's undo history.");
+
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:NO sortCompletedTasks:NO];
+    Load(editor, @"", NPBlockBody, 0);
+    Type(editor, @"# ");
+    Expect(TrailingBlock(editor) == NPBlockHeading1, @"Markdown can be enabled by itself.");
+    Type(editor, @"Heading");
+    Perform(editor, ^{ [editor insertNewline:nil]; });
+    Type(editor, @"[] Literal");
+    Expect([editor.string isEqualToString:@"Heading\n[] Literal"],
+           @"Enabling Markdown keeps checkbox shortcuts literal when checkboxes are off.");
+    [editor configureMarkdownEnabled:NO checkboxesEnabled:NO sortCompletedTasks:NO];
+    NSFont *font = [editor.textStorage attribute:NSFontAttributeName atIndex:0 effectiveRange:NULL];
+    Expect(font.pointSize == 14 && BlockAt(editor.textStorage, 0) == NPBlockHeading1,
+           @"Disabling Markdown hides heading presentation without changing the saved style.");
+    puts("PASS optional editor features");
 }
 
 static void TestHeadingEditing(NPLiveEditor *editor) {
@@ -226,7 +279,28 @@ static void TestMarkdownAndSnapshots(void) {
     Expect(InlineAt(decoded, 0) == 0, @"Code contents remain literal.");
     Expect([NPEncodeMarkdownWithListLevel(decoded, trailing, trailingLevel) isEqualToString:source],
            @"Code language and literal content round-trip.");
+
+    source = @"# Heading\n- [x] Literal **task**\n";
+    decoded = NPDecodeMarkdownWithOptions(source, &trailing, &trailingLevel, NO);
+    Expect([decoded.string isEqualToString:@"Heading\n- [x] Literal **task**\n"],
+           @"Pasting Markdown with checkboxes off preserves the task syntax as text.");
+    Expect(BlockAt(decoded, 0) == NPBlockHeading1 && BlockAt(decoded, 8) == NPBlockBody,
+           @"Checkbox import can be disabled independently of Markdown headings.");
+    Expect([NPEncodeMarkdownWithOptions(decoded, trailing, trailingLevel, YES) isEqualToString:source],
+           @"Saving mixed formatting can retain literal Markdown source.");
     puts("PASS Markdown and formatting snapshots");
+}
+
+static void TestSettingsDefaults(void) {
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:NSUUID.UUID.UUIDString];
+    NPRegisterSettingsDefaults(defaults);
+    Expect(![defaults boolForKey:NPMarkdownDefaultsKey] && ![defaults boolForKey:NPCheckboxesDefaultsKey] &&
+           ![defaults boolForKey:NPSortCompletedDefaultsKey] && ![defaults boolForKey:NPRestoreTabsDefaultsKey] &&
+           ![defaults boolForKey:NPAlwaysShowTabsDefaultsKey], @"Feature settings default to off.");
+    Expect([defaults integerForKey:NPThemeDefaultsKey] == NPThemeSystem &&
+           [defaults integerForKey:NPFontDefaultsKey] == NPFontSystem, @"Appearance defaults to the system.");
+    Expect(![NPSession new].wrapsLines, @"Word wrap is off for a new session.");
+    puts("PASS settings defaults");
 }
 
 static void TestSessionRoundTrip(void) {
@@ -249,6 +323,32 @@ static void TestSessionRoundTrip(void) {
     Expect([restored.formatting isEqual:note.formatting], @"Session restore preserves formatting metadata.");
     Expect(NSEqualRanges(restored.selection, note.selection), @"Session restore preserves the cursor selection.");
     Expect([loaded.selectedID isEqualToString:note.identifier], @"Session restore selects the original tab.");
+
+    [loaded.notes addObject:[NPNote new]];
+    [loaded deferOpenNotes];
+    Expect(!loaded.notes.count && loaded.savedNotes.count == 1,
+           @"Starting without automatic restore saves drafts and skips empty placeholders.");
+    NPNote *current = [NPNote new];
+    current.text = @"New note";
+    [loaded.notes addObject:current];
+    Expect([loaded writeToURL:url error:&error], @"Saved and current drafts persist together.");
+    NPSession *reopened = [NPSession loadFromURL:url error:&error];
+    restored = [reopened restoreSavedNotes];
+    Expect([restored.text isEqual:note.text] && [restored.formatting isEqual:note.formatting] &&
+           NSEqualRanges(restored.selection, note.selection), @"Restoring saved tabs preserves their contents and cursor.");
+    Expect([reopened.notes.lastObject.text isEqual:current.text] && reopened.savedNotes.count == 0,
+           @"Restoring saved tabs leaves current drafts intact and clears the saved list.");
+
+    NSMutableDictionary *legacy = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:url]
+                                                                    options:NSJSONReadingMutableContainers error:&error];
+    legacy[@"version"] = @1;
+    legacy[@"wrapsLines"] = @YES;
+    [legacy removeObjectsForKeys:@[@"savedNotes", @"savedSelectedID"]];
+    NSData *legacyData = [NSJSONSerialization dataWithJSONObject:legacy options:0 error:&error];
+    Expect([legacyData writeToURL:url options:NSDataWritingAtomic error:&error], @"A version 1 fixture can be written.");
+    NPSession *legacySession = [NPSession loadFromURL:url error:&error];
+    Expect([legacySession.notes.firstObject.text isEqual:current.text] && legacySession.wrapsLines &&
+           legacySession.savedNotes.count == 0, @"Old sessions keep their open notes and previous wrap choice.");
     [NSFileManager.defaultManager removeItemAtPath:directory error:NULL];
     puts("PASS session restore");
 }
@@ -277,6 +377,9 @@ int main(void) {
         [window.contentView addSubview:editor];
         [window makeFirstResponder:editor];
 
+        TestSettingsDefaults();
+        TestOptionalEditorFeatures(editor);
+        [editor configureMarkdownEnabled:YES checkboxesEnabled:YES sortCompletedTasks:YES];
         TestHeadingEditing(editor);
         TestInlineFormatting(editor);
         TestListNesting(editor);

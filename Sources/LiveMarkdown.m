@@ -356,8 +356,8 @@ static void NPAppendDecodedCode(NSMutableAttributedString *result, NSString *cod
     [result appendAttributedString:[[NSAttributedString alloc] initWithString:code attributes:attributes]];
 }
 
-NSMutableAttributedString *NPDecodeMarkdownWithListLevel(NSString *source, NPBlockStyle *trailingBlock,
-                                                         NSUInteger *trailingListLevel) {
+NSMutableAttributedString *NPDecodeMarkdownWithOptions(NSString *source, NPBlockStyle *trailingBlock,
+                                                       NSUInteger *trailingListLevel, BOOL checkboxesEnabled) {
     NSMutableAttributedString *result = [[NSMutableAttributedString alloc] initWithString:@""];
     if (trailingBlock) *trailingBlock = NPBlockBody;
     if (trailingListLevel) *trailingListLevel = 0;
@@ -392,6 +392,13 @@ NSMutableAttributedString *NPDecodeMarkdownWithListLevel(NSString *source, NPBlo
         }
         NSUInteger bodyStart = 0;
         NPBlockStyle style = NPBlockPrefix(line, &bodyStart);
+        if (!checkboxesEnabled && (style == NPBlockTaskUnchecked || style == NPBlockTaskChecked)) {
+            NSString *literal = [source substringWithRange:NSMakeRange(position, end - position)];
+            [result appendAttributedString:[[NSAttributedString alloc] initWithString:literal]];
+            listIndentUnit = 0;
+            position = end;
+            continue;
+        }
         if (style == NPBlockBody) bodyStart = 0;
         NSUInteger listLevel = 0;
         if (NPIsListBlock(style)) {
@@ -418,6 +425,11 @@ NSMutableAttributedString *NPDecodeMarkdownWithListLevel(NSString *source, NPBlo
     }
     if (fenceMarker && trailingBlock) *trailingBlock = NPBlockCode;
     return result;
+}
+
+NSMutableAttributedString *NPDecodeMarkdownWithListLevel(NSString *source, NPBlockStyle *trailingBlock,
+                                                         NSUInteger *trailingListLevel) {
+    return NPDecodeMarkdownWithOptions(source, trailingBlock, trailingListLevel, YES);
 }
 
 NSMutableAttributedString *NPDecodeMarkdown(NSString *source, NPBlockStyle *trailingBlock) {
@@ -447,7 +459,7 @@ static NSString *NPEscapeInline(NSString *source, BOOL linkLabel, BOOL strike) {
     return result;
 }
 
-static NSString *NPEncodeInline(NSAttributedString *text, NSRange range) {
+static NSString *NPEncodeInline(NSAttributedString *text, NSRange range, BOOL preserveLiteralText) {
     NSMutableString *result = [NSMutableString string];
     NSUInteger location = range.location;
     while (location < NSMaxRange(range)) {
@@ -490,6 +502,8 @@ static NSString *NPEncodeInline(NSAttributedString *text, NSRange range) {
                 [source rangeOfCharacterFromSet:NSCharacterSet.whitespaceCharacterSet.invertedSet].location != NSNotFound;
             NSString *padding = [source hasPrefix:@"`"] || [source hasSuffix:@"`"] || surroundsWithSpaces ? @" " : @"";
             encoded = [NSString stringWithFormat:@"%@%@%@%@%@", marker, padding, source, padding, marker];
+        } else if (preserveLiteralText && !style && !link) {
+            encoded = source;
         } else {
             encoded = NPEscapeInline(source, link != nil, strike.length != 0);
         }
@@ -569,7 +583,8 @@ static NSUInteger NPAppendEncodedCode(NSMutableString *result, NSAttributedStrin
     return end;
 }
 
-NSString *NPEncodeMarkdownWithListLevel(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel) {
+NSString *NPEncodeMarkdownWithOptions(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel,
+                                      BOOL preserveLiteralText) {
     NSMutableString *result = [NSMutableString string];
     NSString *source = text.string;
     NSUInteger position = 0;
@@ -596,9 +611,9 @@ NSString *NPEncodeMarkdownWithListLevel(NSAttributedString *text, NPBlockStyle t
             continue;
         } else {
             NPAppendEncodedBlock(result, style, numbers, NPListLevelAt(text, position));
-            NSString *encoded = NPEncodeInline(text, lineRange);
+            NSString *encoded = NPEncodeInline(text, lineRange, preserveLiteralText);
             NSUInteger prefixEnd = 0;
-            if (style == NPBlockBody && NPBlockPrefix(encoded, &prefixEnd) != NPBlockBody) {
+            if (!preserveLiteralText && style == NPBlockBody && NPBlockPrefix(encoded, &prefixEnd) != NPBlockBody) {
                 NSUInteger marker = NPSkipSpaces(encoded, 0);
                 // For numbered lists escape the punctuation, rather than the initial digit.
                 while (marker < prefixEnd && [encoded characterAtIndex:marker] >= '0' && [encoded characterAtIndex:marker] <= '9') marker++;
@@ -617,6 +632,10 @@ NSString *NPEncodeMarkdownWithListLevel(NSAttributedString *text, NPBlockStyle t
         else NPAppendEncodedBlock(result, trailingBlock, numbers, trailingListLevel);
     }
     return result;
+}
+
+NSString *NPEncodeMarkdownWithListLevel(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel) {
+    return NPEncodeMarkdownWithOptions(text, trailingBlock, trailingListLevel, NO);
 }
 
 NSString *NPEncodeMarkdown(NSAttributedString *text, NPBlockStyle trailingBlock) {

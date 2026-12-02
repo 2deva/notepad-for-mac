@@ -9,6 +9,7 @@ NSAttributedString * _Nullable NPTaskListByToggling(NSAttributedString *document
                                                    NSUInteger trailingListLevel,
                                                    NSRange selection,
                                                    NSUInteger targetParagraphLocation,
+                                                   BOOL sortCompletedTasks,
                                                    NSRange *replacementRange,
                                                    NSRange *newSelection,
                                                    NPBlockStyle *newTrailingBlock,
