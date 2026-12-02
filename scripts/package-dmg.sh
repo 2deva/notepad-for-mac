@@ -73,7 +73,9 @@ hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$image"
 mounted=true
 [[ "$(readlink "$mountpoint/Applications")" == /Applications ]] || fail 'The disk image is missing its Applications shortcut.'
 codesign --verify --strict --all-architectures "$mountpoint/Notepad.app"
-xcrun lipo "$mountpoint/Notepad.app/Contents/MacOS/Notepad" -verify_arch arm64 x86_64
+architectures="$(xcrun lipo -archs "$mountpoint/Notepad.app/Contents/MacOS/Notepad")"
+[[ " $architectures " == *" arm64 "* && " $architectures " == *" x86_64 "* ]] ||
+    fail "The app must contain arm64 and x86_64 builds. Found: $architectures"
 hdiutil detach "$mountpoint"
 mounted=false
 mv -f "$image" "$output"

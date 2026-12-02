@@ -19,7 +19,7 @@ body:
     id: version
     attributes:
       label: Notepad version
-      placeholder: "1.5"
+      placeholder: "1.6"
     validations:
       required: true
   - type: input

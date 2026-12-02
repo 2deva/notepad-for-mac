@@ -81,7 +81,7 @@ To build a universal preview for Apple silicon and Intel Macs, run the following
 ./scripts/package-dmg.sh
 ```
 
-Version 1.5 writes `build/Notepad-1.5-preview.dmg`. Open it in Finder to check the drag-to-Applications install. The GitHub Actions build also produces a preview for review.
+The script writes `build/Notepad-<version>-preview.dmg`, using the version in `Resources/Info.plist`. Open it in Finder to check the drag-to-Applications install. The GitHub Actions build also produces a preview for review.
 
 ### Prepare a public download
 
@@ -93,7 +93,7 @@ export NOTEPAD_NOTARY_PROFILE='notepad-notary'
 ./scripts/package-dmg.sh --release
 ```
 
-For version 1.5, the release output is `build/Notepad-1.5.dmg`. Test the downloaded image on a second Mac or a fresh user account. Drag the app into Applications, launch it, type a draft, quit, and reopen to check that the draft returns. Attach the verified release DMG to the GitHub release. Apple describes certificate setup and notarization in [Signing your apps for Gatekeeper](https://developer.apple.com/developer-id/).
+The release output is `build/Notepad-<version>.dmg`. Test the downloaded image on a second Mac or a fresh user account. Drag the app into Applications, launch it, type a draft, quit, and reopen to check that **File → Restore Saved Tabs** recovers the draft. Attach the verified release DMG to the GitHub release. Apple describes certificate setup and notarization in [Signing your apps for Gatekeeper](https://developer.apple.com/developer-id/).
 
 ## Send a pull request
 

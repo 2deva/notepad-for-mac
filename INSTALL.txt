@@ -1,4 +1,4 @@
-Notepad for Mac 1.5
+Notepad for Mac 1.6
 
 Install on macOS 13 Ventura or later
 
@@ -44,7 +44,11 @@ installation completes.
 Using Notepad
 
 - Open a scratch tab with Command+T and start typing. Quit with Command+Q.
-  Reopen Notepad to see your tabs and drafts again.
+  Use File > Restore Saved Tabs to recover previous drafts, or turn on
+  Restore tabs and drafts on launch in Settings.
+- Open Notepad > Settings or press Command+Comma. Turn on Markdown
+  formatting to use the formatting shortcuts below. Turn on Checkboxes
+  to create interactive task lists.
 - At the start of a line, type # followed by a space to start a Heading 1.
   Use two to six # characters for smaller headings. To change an existing
   heading's level, type the new marker at its start, such as ## followed by
@@ -70,17 +74,14 @@ Using Notepad
   item, to add a checkbox. Click the box to check or uncheck it. Press
   Return to add another checkbox, or press Return on an empty task to
   end the list. Format > Toggle Checkbox also works from the current task.
-- Checked tasks show a line through their text and move to the bottom of
-  the same uninterrupted task list. Uncheck a task to move it among the
-  open tasks again.
+- Checked tasks show a line through their text. Turn on Move completed
+  checkboxes to the bottom in Settings to group them below open tasks.
 - Use Edit > Paste as Markdown (Option+Shift+Command+V) to format pasted
   Markdown. Ordinary paste inserts it literally.
 - Under View > Text Size, increase, decrease, or reset the editor size.
   The shortcuts are Command+Plus or Command+Equals to increase,
   Command+Minus to decrease, and Command+0 to reset.
-- Under View > Font, choose Comic Sans, System, or Monospaced. Notepad
-  defaults to Comic Sans MS when installed and remembers your font and
-  text size choices.
-- Under View > Theme, choose System, Light, Dark, or Paper.
+- Under Notepad > Settings, choose a theme, font, and text size. The
+  default uses the system appearance and font.
 - Press Command+S to save the current tab as a file. Save as .md to retain
   Markdown formatting or .txt for plain text.
