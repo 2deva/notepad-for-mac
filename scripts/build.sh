@@ -86,6 +86,7 @@ printf 'Building Notepad…\n'
 /usr/bin/xcrun --sdk macosx clang \
     "${compiler_flags[@]}" \
     "${project_directory}/Sources/main.m" "${project_directory}/Sources/SessionStore.m" \
+    "${project_directory}/Sources/NotepadSettings.m" \
     "${project_directory}/Sources/LiveEditor.m" "${project_directory}/Sources/LiveFormatting.m" \
     "${project_directory}/Sources/LiveMarkdown.m" "${project_directory}/Sources/EditorTypography.m" \
     "${project_directory}/Sources/TaskListEditing.m" \

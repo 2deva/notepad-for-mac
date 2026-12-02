@@ -14,7 +14,11 @@ NSMutableAttributedString *NPDecodeMarkdown(NSString *source, NPBlockStyle * _Nu
 NSString *NPEncodeMarkdown(NSAttributedString *text, NPBlockStyle trailingBlock);
 NSMutableAttributedString *NPDecodeMarkdownWithListLevel(NSString *source, NPBlockStyle * _Nullable trailingBlock,
                                                          NSUInteger * _Nullable trailingListLevel);
+NSMutableAttributedString *NPDecodeMarkdownWithOptions(NSString *source, NPBlockStyle * _Nullable trailingBlock,
+                                                       NSUInteger * _Nullable trailingListLevel, BOOL checkboxesEnabled);
 NSString *NPEncodeMarkdownWithListLevel(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel);
+NSString *NPEncodeMarkdownWithOptions(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel,
+                                      BOOL preserveLiteralText);
 NPInlineMatch * _Nullable NPMarkdownInlineEndingAt(NSString *line, NSUInteger end);
 
 NS_ASSUME_NONNULL_END

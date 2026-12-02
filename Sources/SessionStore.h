@@ -20,8 +20,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, strong) NSMutableArray<NPNote *> *notes;
 @property (nonatomic, strong) NSMutableArray<NPNote *> *closedNotes;
+@property (nonatomic, copy, readonly) NSArray<NPNote *> *savedNotes;
 @property (nonatomic, copy, nullable) NSString *selectedID;
 @property (nonatomic) BOOL wrapsLines;
+
+- (void)deferOpenNotes;
+- (nullable NPNote *)restoreSavedNotes;
 
 + (nullable instancetype)loadFromURL:(NSURL *)url error:(NSError * _Nullable * _Nullable)error;
 - (BOOL)writeToURL:(NSURL *)url error:(NSError * _Nullable * _Nullable)error;

@@ -137,13 +137,27 @@ static BOOL NPDecodeNotes(id value, NSMutableArray<NPNote *> *notes, NSMutableSe
     return YES;
 }
 
-static NSArray<NSDictionary *> *NPEncodeNotes(NSArray<NPNote *> *notes) {
+static NSArray<NSDictionary *> *NPEncodeNotes(NSArray<NPNote *> *notes, NSMutableSet<NSString *> *identifiers) {
     NSMutableArray<NSDictionary *> *result = [NSMutableArray arrayWithCapacity:notes.count];
     for (NPNote *note in notes) {
+        if ([identifiers containsObject:note.identifier]) return nil;
+        [identifiers addObject:note.identifier];
         [result addObject:NPEncodeNote(note)];
     }
     return result;
 }
+
+static NPNote *NPNoteWithID(NSArray<NPNote *> *notes, NSString *identifier) {
+    for (NPNote *note in notes) {
+        if ([note.identifier isEqualToString:identifier]) return note;
+    }
+    return nil;
+}
+
+@interface NPSession ()
+@property (nonatomic, copy, readwrite) NSArray<NPNote *> *savedNotes;
+@property (nonatomic, copy, nullable) NSString *savedSelectedID;
+@end
 
 @implementation NPSession
 
@@ -152,9 +166,32 @@ static NSArray<NSDictionary *> *NPEncodeNotes(NSArray<NPNote *> *notes) {
     if (self) {
         _notes = [NSMutableArray array];
         _closedNotes = [NSMutableArray array];
-        _wrapsLines = YES;
+        _savedNotes = @[];
     }
     return self;
+}
+
+- (void)deferOpenNotes {
+    NSMutableArray<NPNote *> *savedNotes = [self.savedNotes mutableCopy];
+    for (NPNote *note in self.notes) {
+        if (!note.text.length && !note.formatting.count && !note.filePath) continue;
+        [savedNotes addObject:note];
+        if ([note.identifier isEqualToString:self.selectedID]) self.savedSelectedID = note.identifier;
+    }
+    self.savedNotes = savedNotes;
+    [self.notes removeAllObjects];
+    self.selectedID = nil;
+}
+
+- (NPNote *)restoreSavedNotes {
+    NPNote *selectedNote = NPNoteWithID(self.savedNotes, self.savedSelectedID) ?: self.savedNotes.firstObject;
+    if (!selectedNote) return nil;
+    NSIndexSet *indexes = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.savedNotes.count)];
+    [self.notes insertObjects:self.savedNotes atIndexes:indexes];
+    self.savedNotes = @[];
+    self.savedSelectedID = nil;
+    self.selectedID = selectedNote.identifier;
+    return selectedNote;
 }
 
 + (NSURL *)defaultURL {
@@ -197,38 +234,55 @@ static NSArray<NSDictionary *> *NPEncodeNotes(NSArray<NPNote *> *notes) {
         return nil;
     }
 
-    NSUInteger version;
+    NSUInteger version = 0;
     id selectedID = root[@"selectedID"];
     id wrapsLines = root[@"wrapsLines"];
+    id savedSelectedID = root[@"savedSelectedID"];
     NPSession *session = [self new];
     NSMutableSet<NSString *> *identifiers = [NSMutableSet set];
-    if (!NPReadUnsigned(root[@"version"], &version) || version != 1 ||
+    NSMutableArray<NPNote *> *savedNotes = [NSMutableArray array];
+    if (!NPReadUnsigned(root[@"version"], &version) || (version != 1 && version != 2) ||
         (selectedID != NSNull.null && ![selectedID isKindOfClass:NSString.class]) ||
         !NPIsBoolean(wrapsLines) ||
         !NPDecodeNotes(root[@"notes"], session.notes, identifiers) ||
-        !NPDecodeNotes(root[@"closedNotes"], session.closedNotes, identifiers)) {
+        !NPDecodeNotes(root[@"closedNotes"], session.closedNotes, identifiers) ||
+        (version == 2 &&
+         ((savedSelectedID != NSNull.null && ![savedSelectedID isKindOfClass:NSString.class]) ||
+          !NPDecodeNotes(root[@"savedNotes"], savedNotes, identifiers)))) {
         if (error) {
             *error = NPInvalidSessionError();
         }
         return nil;
     }
 
-    for (NPNote *note in session.notes) {
-        if ([note.identifier isEqual:selectedID]) {
-            session.selectedID = note.identifier;
-            break;
-        }
+    session.selectedID = NPNoteWithID(session.notes, selectedID == NSNull.null ? nil : selectedID).identifier;
+    if (version == 2) {
+        session.savedNotes = savedNotes;
+        session.savedSelectedID = NPNoteWithID(savedNotes, savedSelectedID == NSNull.null ? nil : savedSelectedID).identifier;
     }
     session.wrapsLines = [wrapsLines boolValue];
     return session;
 }
 
 - (BOOL)writeToURL:(NSURL *)url error:(NSError **)error {
+    NSMutableSet<NSString *> *identifiers = [NSMutableSet set];
+    NSArray<NSDictionary *> *notes = NPEncodeNotes(self.notes, identifiers);
+    NSArray<NSDictionary *> *closedNotes = NPEncodeNotes(self.closedNotes, identifiers);
+    NSArray<NSDictionary *> *savedNotes = NPEncodeNotes(self.savedNotes, identifiers);
+    if (!notes || !closedNotes || !savedNotes) {
+        if (error) {
+            *error = [NSError errorWithDomain:NPSessionErrorDomain code:2
+                                     userInfo:@{NSLocalizedDescriptionKey: @"The same Notepad tab cannot be saved twice."}];
+        }
+        return NO;
+    }
     NSDictionary *archive = @{
-        @"version": @1,
-        @"notes": NPEncodeNotes(self.notes),
-        @"closedNotes": NPEncodeNotes(self.closedNotes),
+        @"version": @2,
+        @"notes": notes,
+        @"closedNotes": closedNotes,
+        @"savedNotes": savedNotes,
         @"selectedID": (id)self.selectedID ?: NSNull.null,
+        @"savedSelectedID": (id)self.savedSelectedID ?: NSNull.null,
         @"wrapsLines": @(self.wrapsLines),
     };
     NSData *data = [NSJSONSerialization dataWithJSONObject:archive options:0 error:error];

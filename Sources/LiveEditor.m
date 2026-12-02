@@ -42,6 +42,9 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
 }
 
 @interface NPLiveEditor ()
+@property (nonatomic, readwrite) BOOL markdownEnabled;
+@property (nonatomic, readwrite) BOOL checkboxesEnabled;
+@property (nonatomic) BOOL sortCompletedTasks;
 @property (nonatomic) NPBlockStyle trailingBlock;
 @property (nonatomic) NSUInteger trailingListLevel;
 @property (nonatomic) CGFloat listMarkerWidth;
@@ -81,6 +84,27 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
     [self restyleDocument];
 }
 
+- (void)configureMarkdownEnabled:(BOOL)markdownEnabled checkboxesEnabled:(BOOL)checkboxesEnabled
+               sortCompletedTasks:(BOOL)sortCompletedTasks {
+    BOOL sortsTasks = checkboxesEnabled && sortCompletedTasks;
+    if (self.markdownEnabled == markdownEnabled && self.checkboxesEnabled == checkboxesEnabled &&
+        self.sortCompletedTasks == sortsTasks) return;
+    BOOL presentationChanged = self.markdownEnabled != markdownEnabled || self.checkboxesEnabled != checkboxesEnabled;
+    self.markdownEnabled = markdownEnabled;
+    self.checkboxesEnabled = checkboxesEnabled;
+    self.sortCompletedTasks = sortsTasks;
+    if (presentationChanged) {
+        self.pairedTypingStyle = 0;
+        [self restyleDocument];
+        [self.window invalidateCursorRectsForView:self];
+    }
+}
+
+- (NPBlockStyle)enabledBlockStyle:(NPBlockStyle)style {
+    if (IsTask(style)) return self.checkboxesEnabled ? style : NPBlockBody;
+    return self.markdownEnabled ? style : NPBlockBody;
+}
+
 - (void)restyleAfterUndo:(NSNotification *)notification {
     [self restyleDocument];
 }
@@ -112,11 +136,12 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
     NSString *text = document.string;
     while (position < text.length) {
         NSRange paragraph = ParagraphAt(text, position);
-        if ([[document attribute:NPBlockStyleAttribute atIndex:position effectiveRange:NULL] unsignedIntegerValue] == NPBlockNumbered) numberedCount++;
+        if (self.markdownEnabled &&
+            [[document attribute:NPBlockStyleAttribute atIndex:position effectiveRange:NULL] unsignedIntegerValue] == NPBlockNumbered) numberedCount++;
         position = NSMaxRange(paragraph);
     }
     NSFont *font = NPEditorFont(NPBlockBody, 0, [self effectiveTextSize], self.preferredFontName);
-    if (self.trailingBlock == NPBlockNumbered) numberedCount++;
+    if ([self enabledBlockStyle:self.trailingBlock] == NPBlockNumbered) numberedCount++;
     NSDictionary *attributes = @{NSFontAttributeName:font};
     CGFloat digitWidth = 0;
     for (NSUInteger digit = 0; digit <= 9; digit++) {
@@ -135,32 +160,34 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
 - (NSDictionary<NSAttributedStringKey, id> *)textAttributesForBlock:(NPBlockStyle)block
                                                      inlineStyle:(NPInlineStyle)inlineStyle link:(NSString *)link
                                                         codeInfo:(NSString *)codeInfo {
+    NPBlockStyle enabledBlock = [self enabledBlockStyle:block];
+    NPInlineStyle enabledInline = self.markdownEnabled ? inlineStyle : 0;
     NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
-    if (IsHeading(block)) {
-        paragraph.paragraphSpacing = block <= NPBlockHeading2 ? 6 : 4;
+    if (IsHeading(enabledBlock)) {
+        paragraph.paragraphSpacing = enabledBlock <= NPBlockHeading2 ? 6 : 4;
     }
-    if (IsList(block)) {
+    if (IsList(enabledBlock)) {
         paragraph.headIndent = [self listTextIndentAtLevel:0];
         paragraph.firstLineHeadIndent = paragraph.headIndent;
     }
-    if (block == NPBlockQuote || block == NPBlockCode) {
+    if (enabledBlock == NPBlockQuote || enabledBlock == NPBlockCode) {
         paragraph.headIndent = MAX(14, [self effectiveTextSize] * 1.1);
         paragraph.firstLineHeadIndent = paragraph.headIndent;
     }
     NSMutableDictionary<NSAttributedStringKey, id> *attributes = [@{
-        NSFontAttributeName: NPEditorFont(block, inlineStyle, [self effectiveTextSize], self.preferredFontName),
+        NSFontAttributeName: NPEditorFont(enabledBlock, enabledInline, [self effectiveTextSize], self.preferredFontName),
         NSForegroundColorAttributeName: NSColor.textColor,
         NSParagraphStyleAttributeName: paragraph,
     } mutableCopy];
     if (block != NPBlockBody) attributes[NPBlockStyleAttribute] = @(block);
     if (inlineStyle) attributes[NPInlineStyleAttribute] = @(inlineStyle);
-    if ((inlineStyle & NPInlineStrike) || block == NPBlockTaskChecked) attributes[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
+    if ((enabledInline & NPInlineStrike) || enabledBlock == NPBlockTaskChecked) attributes[NSStrikethroughStyleAttributeName] = @(NSUnderlineStyleSingle);
     if (block == NPBlockCode && codeInfo.length) attributes[NPCodeInfoAttribute] = codeInfo;
-    if (block == NPBlockCode || (inlineStyle & NPInlineCode)) {
+    if (enabledBlock == NPBlockCode || (enabledInline & NPInlineCode)) {
         attributes[NSBackgroundColorAttributeName] = [NSColor.textColor colorWithAlphaComponent:0.07];
     }
-    if (link.length) {
-        attributes[NPLinkDestinationAttribute] = link;
+    if (link.length) attributes[NPLinkDestinationAttribute] = link;
+    if (self.markdownEnabled && link.length) {
         NSURL *url = [NSURL URLWithString:link];
         NSString *scheme = url.scheme.lowercaseString;
         BOOL web = [scheme isEqualToString:@"https"] || [scheme isEqualToString:@"http"];
@@ -184,10 +211,12 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
         if (IsList(block)) {
             NSUInteger level = NPListLevelAt(semantic, range.location);
             if (level) presentation[NPListLevelAttribute] = @(level);
-            NSMutableParagraphStyle *paragraph = [presentation[NSParagraphStyleAttributeName] mutableCopy];
-            paragraph.firstLineHeadIndent = [self listTextIndentAtLevel:level];
-            paragraph.headIndent = paragraph.firstLineHeadIndent;
-            presentation[NSParagraphStyleAttributeName] = paragraph;
+            if (IsList([self enabledBlockStyle:block])) {
+                NSMutableParagraphStyle *paragraph = [presentation[NSParagraphStyleAttributeName] mutableCopy];
+                paragraph.firstLineHeadIndent = [self listTextIndentAtLevel:level];
+                paragraph.headIndent = paragraph.firstLineHeadIndent;
+                presentation[NSParagraphStyleAttributeName] = paragraph;
+            }
         }
         [result setAttributes:presentation range:range];
     }];
@@ -209,9 +238,13 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
     return snapshot;
 }
 
-- (NPBlockStyle)blockForParagraph:(NSRange)paragraph {
+- (NPBlockStyle)semanticBlockForParagraph:(NSRange)paragraph {
     if (!paragraph.length) return self.trailingBlock;
     return [[self.textStorage attribute:NPBlockStyleAttribute atIndex:paragraph.location effectiveRange:NULL] unsignedIntegerValue];
+}
+
+- (NPBlockStyle)blockForParagraph:(NSRange)paragraph {
+    return [self enabledBlockStyle:[self semanticBlockForParagraph:paragraph]];
 }
 
 - (NSUInteger)listLevelForParagraph:(NSRange)paragraph {
@@ -220,7 +253,7 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
 }
 
 - (NSString *)codeInfoForParagraph:(NSRange)paragraph {
-    if ([self blockForParagraph:paragraph] != NPBlockCode) return nil;
+    if ([self semanticBlockForParagraph:paragraph] != NPBlockCode) return nil;
     if (paragraph.length) return [self.textStorage attribute:NPCodeInfoAttribute atIndex:paragraph.location effectiveRange:NULL];
     if (!paragraph.location) return nil;
     return [self.textStorage attribute:NPCodeInfoAttribute atIndex:paragraph.location - 1 effectiveRange:NULL];
@@ -237,21 +270,23 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
     NSRange paragraph = ParagraphAt(text, location);
     NPInlineStyle inlineStyle = 0;
     NSString *link = nil;
-    if (location > paragraph.location && location < NSMaxRange(paragraph)) {
+    if (self.markdownEnabled && location > paragraph.location && location < NSMaxRange(paragraph)) {
         NSDictionary *before = [self.textStorage attributesAtIndex:location - 1 effectiveRange:NULL];
         NSDictionary *after = [self.textStorage attributesAtIndex:location effectiveRange:NULL];
         inlineStyle = [before[NPInlineStyleAttribute] unsignedIntegerValue] & [after[NPInlineStyleAttribute] unsignedIntegerValue];
         if ([before[NPLinkDestinationAttribute] isEqual:after[NPLinkDestinationAttribute]]) link = after[NPLinkDestinationAttribute];
     }
-    NPBlockStyle block = [self blockForParagraph:paragraph];
+    NPBlockStyle block = paragraph.length ? [self semanticBlockForParagraph:paragraph] : [self blockForParagraph:paragraph];
     NSMutableDictionary *attributes = [[self textAttributesForBlock:block inlineStyle:inlineStyle | self.pairedTypingStyle link:link codeInfo:[self codeInfoForParagraph:paragraph]] mutableCopy];
     if (IsList(block)) {
-        NSUInteger level = [self listLevelForParagraph:paragraph];
+        NSUInteger level = paragraph.length ? NPListLevelAt(self.textStorage, paragraph.location) : self.trailingListLevel;
         if (level) attributes[NPListLevelAttribute] = @(level);
-        NSMutableParagraphStyle *style = [attributes[NSParagraphStyleAttributeName] mutableCopy];
-        style.firstLineHeadIndent = [self listTextIndentAtLevel:level];
-        style.headIndent = style.firstLineHeadIndent;
-        attributes[NSParagraphStyleAttributeName] = style;
+        if (IsList([self enabledBlockStyle:block])) {
+            NSMutableParagraphStyle *style = [attributes[NSParagraphStyleAttributeName] mutableCopy];
+            style.firstLineHeadIndent = [self listTextIndentAtLevel:level];
+            style.headIndent = style.firstLineHeadIndent;
+            attributes[NSParagraphStyleAttributeName] = style;
+        }
     }
     self.typingAttributes = attributes;
 }
@@ -300,6 +335,11 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
 }
 
 - (void)applyBlockStyle:(NPBlockStyle)style {
+    if (style == NPBlockBody) {
+        if (!self.markdownEnabled && ![self hasTaskAtSelection]) return;
+    } else if ([self enabledBlockStyle:style] != style) {
+        return;
+    }
     NSRange selection = self.selectedRange;
     if (selection.location == NSNotFound) return;
     NSRange first = ParagraphAt(self.string, selection.location);
@@ -318,16 +358,17 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
 
 - (BOOL)hasTaskAtSelection {
     NSUInteger caret = self.selectedRange.location;
-    return caret != NSNotFound && IsTask([self blockForParagraph:ParagraphAt(self.string, caret)]);
+    return self.checkboxesEnabled && caret != NSNotFound && IsTask([self blockForParagraph:ParagraphAt(self.string, caret)]);
 }
 
 - (void)toggleTaskInParagraph:(NSRange)paragraph {
+    if (!self.checkboxesEnabled) return;
     NSRange replacementRange;
     NSRange selection;
     NPBlockStyle trailing;
     NSUInteger level;
     NSAttributedString *replacement = NPTaskListByToggling(self.textStorage, self.trailingBlock, self.trailingListLevel,
-        self.selectedRange, paragraph.location, &replacementRange, &selection, &trailing, &level);
+        self.selectedRange, paragraph.location, self.sortCompletedTasks, &replacementRange, &selection, &trailing, &level);
     if (!replacement) return;
     [self replaceRange:replacementRange withAttributedText:replacement trailingBlock:trailing listLevel:level
               selection:selection actionName:@"Toggle Checkbox"];
@@ -338,6 +379,7 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
 }
 
 - (void)toggleInlineStyle:(NPInlineStyle)style {
+    if (!self.markdownEnabled) return;
     NSRange selection = self.selectedRange;
     if (!selection.length || selection.location == NSNotFound) return;
     NSAttributedString *selected = [self.textStorage attributedSubstringFromRange:selection];
@@ -391,7 +433,7 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
     NSUInteger trailing = self.trailingListLevel;
     NSRange finalParagraph = ParagraphAt(self.string, self.string.length);
     if (end == self.string.length && (finalParagraph.length || !paragraph.length ||
-        (IsList(self.trailingBlock) && self.trailingListLevel > level))) {
+        (IsList([self enabledBlockStyle:self.trailingBlock]) && self.trailingListLevel > level))) {
         trailing = delta > 0 ? MIN(NPMaxListLevel, trailing + 1) : (trailing ? trailing - 1 : 0);
     }
     [self replaceRange:affected withAttributedText:replacement trailingBlock:self.trailingBlock listLevel:trailing
@@ -473,7 +515,7 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
     NSAttributedString *content = [self.textStorage attributedSubstringFromRange:contentRange];
     NSMutableAttributedString *replacement = [content mutableCopy];
     NSRange all = NSMakeRange(0, content.length);
-    SetBlock(replacement, [self blockForParagraph:paragraph]);
+    SetBlock(replacement, [self semanticBlockForParagraph:paragraph]);
     if (style) {
         [content enumerateAttribute:NPInlineStyleAttribute inRange:all options:0 usingBlock:^(NSNumber *value, NSRange range, BOOL *stop) {
             NPInlineStyle existing = style == NPInlineCode ? 0 : value.unsignedIntegerValue;
@@ -504,9 +546,10 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
     if ((start - escapeStart) % 2) return NO;
 
     NPInlineStyle style = (marker == '*' ? NPInlineBold : NPInlineItalic) | [self.typingAttributes[NPInlineStyleAttribute] unsignedIntegerValue];
-    NPBlockStyle block = [self blockForParagraph:ParagraphAt(text, caret)];
+    NSRange paragraph = ParagraphAt(text, caret);
+    NPBlockStyle block = [self semanticBlockForParagraph:paragraph];
     NSMutableAttributedString *replacement = [[NSMutableAttributedString alloc] initWithString:input attributes:[self textAttributesForBlock:block inlineStyle:style link:nil codeInfo:nil]];
-    if (IsList(block)) SetListLevel(replacement, [self listLevelForParagraph:ParagraphAt(text, caret)]);
+    if (IsList(block)) SetListLevel(replacement, NPListLevelAt(self.textStorage, paragraph.location));
     NSRange selection = NSMakeRange(start + input.length, 0);
     if (![self replaceRange:NSMakeRange(start, end - start) withAttributedText:replacement trailingBlock:self.trailingBlock
                   selection:selection actionName:@"Markdown Formatting"]) return NO;
@@ -526,11 +569,11 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
 - (void)insertText:(id)value replacementRange:(NSRange)replacementRange {
     NSRange target = replacementRange.location == NSNotFound ? self.selectedRange : replacementRange;
     NSString *input = [value isKindOfClass:NSAttributedString.class] ? [value string] : value;
-    if (!self.hasMarkedText && [input isKindOfClass:NSString.class] && input.length &&
+    if ((self.markdownEnabled || self.checkboxesEnabled) && !self.hasMarkedText && [input isKindOfClass:NSString.class] && input.length &&
         [input rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location == NSNotFound &&
         target.location != NSNotFound && target.location <= self.string.length && target.length == 0 &&
         [self blockForParagraph:ParagraphAt(self.string, target.location)] != NPBlockCode) {
-        if (self.pairedTypingStyle && target.location == self.pairedTypingCaret) {
+        if (self.markdownEnabled && self.pairedTypingStyle && target.location == self.pairedTypingCaret) {
             [self refreshTypingAttributes];
             self.insertingPairedText = YES;
             [super insertText:input replacementRange:replacementRange];
@@ -539,11 +582,13 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
             [self refreshTypingAttributes];
             return;
         }
-        if ([self startPairedTypingWith:input at:target.location]) return;
+        if (self.markdownEnabled && [self startPairedTypingWith:input at:target.location]) return;
         if (input.length == 1) {
-            if ([@"] " containsString:input] && [self applyTaskShortcut:input at:target.location]) return;
-            if ([input isEqualToString:@" "] && [self applyBlockShortcutAt:target.location]) return;
-            if ([self applyInlineShortcut:input at:target.location]) return;
+            if (self.checkboxesEnabled && [@"] " containsString:input] && [self applyTaskShortcut:input at:target.location]) return;
+            if (self.markdownEnabled) {
+                if ([input isEqualToString:@" "] && [self applyBlockShortcutAt:target.location]) return;
+                if ([self applyInlineShortcut:input at:target.location]) return;
+            }
         }
     }
     [self refreshTypingAttributes];
@@ -593,8 +638,14 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
     NSUInteger caret = selection.location;
     NSRange paragraph = ParagraphAt(self.string, caret);
     NPBlockStyle style = [self blockForParagraph:paragraph];
-    if ([self applyCodeFenceToParagraph:paragraph style:style caret:caret]) return;
+    if (self.markdownEnabled && [self applyCodeFenceToParagraph:paragraph style:style caret:caret]) return;
     if (style == NPBlockBody) {
+        if (caret == self.string.length && [self semanticBlockForParagraph:paragraph] != NPBlockBody) {
+            NSAttributedString *newline = [[NSAttributedString alloc] initWithString:@"\n" attributes:self.typingAttributes];
+            [self replaceRange:NSMakeRange(caret, 0) withAttributedText:newline trailingBlock:NPBlockBody
+                      selection:NSMakeRange(caret + 1, 0) actionName:@"Insert New Line"];
+            return;
+        }
         [super insertNewline:sender];
         return;
     }
@@ -699,9 +750,10 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
     if (selection.location == NSNotFound) return;
     NSRange first = ParagraphAt(plain, 0);
     NSRange initialParagraph = ParagraphAt(self.string, selection.location);
-    NPBlockStyle initial = [self blockForParagraph:initialParagraph];
+    NPBlockStyle initial = initialParagraph.length ? [self semanticBlockForParagraph:initialParagraph]
+                                                   : [self blockForParagraph:initialParagraph];
     NSMutableAttributedString *replacement = [[NSMutableAttributedString alloc] initWithString:plain];
-    if (initial == NPBlockCode) {
+    if (initial == NPBlockCode && self.markdownEnabled) {
         SetBlock(replacement, NPBlockCode);
         NSString *info = [self codeInfoForParagraph:initialParagraph];
         if (info.length) [replacement addAttribute:NPCodeInfoAttribute value:info range:NSMakeRange(0, replacement.length)];
@@ -711,7 +763,8 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
         return;
     }
     if (initial != NPBlockBody) [replacement addAttribute:NPBlockStyleAttribute value:@(initial) range:first];
-    NSUInteger initialLevel = [self listLevelForParagraph:initialParagraph];
+    NSUInteger initialLevel = initialParagraph.length ? NPListLevelAt(self.textStorage, initialParagraph.location)
+                                                      : [self listLevelForParagraph:initialParagraph];
     if (initialLevel) [replacement addAttribute:NPListLevelAttribute value:@(initialLevel) range:first];
 
     // The suffix of a paragraph split by pasted lines belongs to the new body line.
@@ -729,6 +782,7 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
 }
 
 - (void)pasteAsMarkdown:(id)sender {
+    if (!self.markdownEnabled) return;
     NSString *source = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
     NSRange selection = self.selectedRange;
     if (!source.length || selection.location == NSNotFound) return;
@@ -741,7 +795,7 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
 
     NPBlockStyle decodedTrailing = NPBlockBody;
     NSUInteger decodedTrailingLevel = 0;
-    NSMutableAttributedString *decoded = NPDecodeMarkdownWithListLevel(source, &decodedTrailing, &decodedTrailingLevel);
+    NSMutableAttributedString *decoded = NPDecodeMarkdownWithOptions(source, &decodedTrailing, &decodedTrailingLevel, self.checkboxesEnabled);
     if (!decoded.length && decodedTrailing == NPBlockBody) return;
     NPBlockStyle firstStyle = decoded.length ? [[decoded attribute:NPBlockStyleAttribute atIndex:0 effectiveRange:NULL] unsignedIntegerValue] : decodedTrailing;
     NPBlockStyle lastStyle = decoded.length ? [[decoded attribute:NPBlockStyleAttribute atIndex:decoded.length - 1 effectiveRange:NULL] unsignedIntegerValue] : decodedTrailing;
@@ -783,6 +837,7 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
 
 - (void)drawRect:(NSRect)dirtyRect {
     [super drawRect:dirtyRect];
+    if (!self.markdownEnabled && !self.checkboxesEnabled) return;
     NSLayoutManager *layout = self.layoutManager;
     NSPoint origin = self.textContainerOrigin;
     NSString *text = self.string;
@@ -806,11 +861,12 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
         }
         position = NSMaxRange(paragraph);
     }
-    if (!ParagraphAt(text, text.length).length && (IsList(self.trailingBlock) || self.trailingBlock == NPBlockQuote)) {
+    NPBlockStyle trailing = [self enabledBlockStyle:self.trailingBlock];
+    if (!ParagraphAt(text, text.length).length && (IsList(trailing) || trailing == NPBlockQuote)) {
         NSRect line = [self trailingListLine];
         if (NSIntersectsRect(dirtyRect, NSOffsetRect(line, origin.x, origin.y))) {
-            if (self.trailingBlock == NPBlockQuote) [self drawQuoteRuleFrom:NSMinY(line) to:NSMaxY(line) origin:origin];
-            else [self drawListMarker:self.trailingBlock inLine:line atPosition:text.length origin:origin];
+            if (trailing == NPBlockQuote) [self drawQuoteRuleFrom:NSMinY(line) to:NSMaxY(line) origin:origin];
+            else [self drawListMarker:trailing inLine:line atPosition:text.length origin:origin];
         }
     }
 }
@@ -903,7 +959,7 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
 - (void)mouseDown:(NSEvent *)event {
     NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
     NSPoint origin = self.textContainerOrigin;
-    if (event.clickCount == 1 && [self toggleTaskAtPoint:point origin:origin]) return;
+    if (self.checkboxesEnabled && event.clickCount == 1 && [self toggleTaskAtPoint:point origin:origin]) return;
     [super mouseDown:event];
 }
 

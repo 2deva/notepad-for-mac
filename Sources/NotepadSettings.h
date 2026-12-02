@@ -1,0 +1,36 @@
+#import <AppKit/AppKit.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NS_ENUM(NSInteger, NPTheme) {
+    NPThemeSystem,
+    NPThemeLight,
+    NPThemeDark,
+    NPThemePaper,
+};
+
+typedef NS_ENUM(NSInteger, NPFontChoice) {
+    NPFontComicSans,
+    NPFontSystem,
+    NPFontMonospaced,
+};
+
+extern NSString *const NPThemeDefaultsKey;
+extern NSString *const NPTextSizeDefaultsKey;
+extern NSString *const NPFontDefaultsKey;
+extern NSString *const NPMarkdownDefaultsKey;
+extern NSString *const NPCheckboxesDefaultsKey;
+extern NSString *const NPSortCompletedDefaultsKey;
+extern NSString *const NPRestoreTabsDefaultsKey;
+extern NSString *const NPAlwaysShowTabsDefaultsKey;
+
+void NPRegisterSettingsDefaults(NSUserDefaults *defaults);
+
+@interface NPSettingsWindowController : NSWindowController
+- (instancetype)initWithDefaults:(NSUserDefaults *)defaults
+                 settingsChanged:(void (^)(void))settingsChanged
+                 wordWrapChanged:(void (^)(BOOL))wordWrapChanged;
+- (void)refreshWithWordWrap:(BOOL)wordWrap;
+@end
+
+NS_ASSUME_NONNULL_END

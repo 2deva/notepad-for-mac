@@ -18,6 +18,7 @@ test_build_directory="${repository_directory}/build/tests"
     "${repository_directory}/Sources/EditorTypography.m" \
     "${repository_directory}/Sources/LiveFormatting.m" \
     "${repository_directory}/Sources/LiveMarkdown.m" \
+    "${repository_directory}/Sources/NotepadSettings.m" \
     "${repository_directory}/Sources/TaskListEditing.m" \
     "${repository_directory}/Sources/SessionStore.m" \
     -framework AppKit -framework Foundation \
