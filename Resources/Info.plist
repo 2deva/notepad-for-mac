@@ -59,6 +59,16 @@
     <true/>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
+    <key>SUAllowsAutomaticUpdates</key>
+    <false/>
+    <key>SUEnableAutomaticChecks</key>
+    <false/>
+    <key>SUFeedURL</key>
+    <string>https://raw.githubusercontent.com/kudala-bharani/notepad-for-mac/main/updates/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>Jll9xfj88fFXSjRj0LuvhXPcBsg/tfxC4r+IcY5qPtM=</string>
+    <key>SUVerifyUpdateBeforeExtraction</key>
+    <true/>
     <key>UTImportedTypeDeclarations</key>
     <array>
         <dict>

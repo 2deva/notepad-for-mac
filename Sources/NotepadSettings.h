@@ -2,6 +2,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+@class SPUUpdater;
+
 typedef NS_ENUM(NSInteger, NPTheme) {
     NPThemeSystem,
     NPThemeLight,
@@ -30,6 +32,7 @@ void NPRegisterSettingsDefaults(NSUserDefaults *defaults);
 - (instancetype)initWithDefaults:(NSUserDefaults *)defaults
                  settingsChanged:(void (^)(void))settingsChanged
                  wordWrapChanged:(void (^)(BOOL))wordWrapChanged;
+- (void)bindAutomaticUpdateChecksToUpdater:(SPUUpdater *)updater;
 - (void)refreshWithWordWrap:(BOOL)wordWrap;
 @end
 

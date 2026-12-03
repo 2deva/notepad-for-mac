@@ -16,10 +16,12 @@ version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$proj
 [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || fail 'Expected a numeric app version in Info.plist.'
 build_directory="$project_directory/build"
 filename="Notepad-${version}-preview.dmg"
+sign_identity=-
 if [[ "$release" == true ]]; then
     [[ -n "${NOTEPAD_SIGN_IDENTITY:-}" ]] || fail 'Set NOTEPAD_SIGN_IDENTITY to your Developer ID Application identity.'
     [[ -n "${NOTEPAD_NOTARY_PROFILE:-}" ]] || fail 'Set NOTEPAD_NOTARY_PROFILE to your notarytool Keychain profile name.'
     filename="Notepad-${version}.dmg"
+    sign_identity="$NOTEPAD_SIGN_IDENTITY"
 fi
 
 mkdir -p "$build_directory"
@@ -44,11 +46,10 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 mkdir "$contents" "$mountpoint"
-"$project_directory/scripts/build.sh" --universal "$app"
+NOTEPAD_SIGN_IDENTITY="$sign_identity" "$project_directory/scripts/build.sh" --universal "$app"
 ln -s /Applications "$contents/Applications"
 
 if [[ "$release" == true ]]; then
-    codesign --force --options runtime --timestamp --sign "$NOTEPAD_SIGN_IDENTITY" "$app"
     # Apple's Developer ID Application certificate extension.
     codesign --verify --strict --all-architectures \
         -R='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$app"
@@ -72,7 +73,7 @@ hdiutil verify "$image"
 hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$image"
 mounted=true
 [[ "$(readlink "$mountpoint/Applications")" == /Applications ]] || fail 'The disk image is missing its Applications shortcut.'
-codesign --verify --strict --all-architectures "$mountpoint/Notepad.app"
+codesign --verify --deep --strict --all-architectures "$mountpoint/Notepad.app"
 architectures="$(xcrun lipo -archs "$mountpoint/Notepad.app/Contents/MacOS/Notepad")"
 [[ " $architectures " == *" arm64 "* && " $architectures " == *" x86_64 "* ]] ||
     fail "The app must contain arm64 and x86_64 builds. Found: $architectures"

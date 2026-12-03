@@ -79,7 +79,12 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 printf 'Building Notepad…\n'
-/bin/mkdir -p "${staged_app}/Contents/MacOS" "${staged_app}/Contents/Resources"
+sparkle_archive="$("${project_directory}/scripts/fetch-sparkle.sh")"
+frameworks="${staged_app}/Contents/Frameworks"
+sparkle_framework="${frameworks}/Sparkle.framework"
+/bin/mkdir -p "${staged_app}/Contents/MacOS" "${staged_app}/Contents/Resources" "$frameworks"
+/usr/bin/tar -xf "$sparkle_archive" -C "$frameworks" ./Sparkle.framework
+/usr/bin/tar -xOf "$sparkle_archive" ./LICENSE > "${staged_app}/Contents/Resources/Sparkle-LICENSE.txt"
 /bin/cp "${project_directory}/Resources/Info.plist" "${staged_app}/Contents/Info.plist"
 /bin/cp "${project_directory}/Resources/Assets.car" "${project_directory}/Resources/Notepad.icns" \
     "${staged_app}/Contents/Resources/"
@@ -91,11 +96,24 @@ printf 'Building Notepad…\n'
     "${project_directory}/Sources/LiveEditor.m" "${project_directory}/Sources/LiveFormatting.m" \
     "${project_directory}/Sources/LiveMarkdown.m" "${project_directory}/Sources/EditorTypography.m" \
     "${project_directory}/Sources/TaskListEditing.m" \
-    -framework AppKit -framework Foundation \
+    -F "$frameworks" -framework AppKit -framework Foundation -framework Sparkle \
+    -Wl,-rpath,@executable_path/../Frameworks \
     -o "${staged_app}/Contents/MacOS/Notepad"
 
-/usr/bin/codesign --force --sign - "$staged_app"
-/usr/bin/codesign --verify --strict "$staged_app"
+sign_identity="${NOTEPAD_SIGN_IDENTITY:--}"
+sign_flags=(--force --sign "$sign_identity")
+if [[ "$sign_identity" != - ]]; then
+    sign_flags+=(--options runtime --timestamp)
+    sparkle_version_directory="${sparkle_framework}/Versions/Current"
+    /usr/bin/codesign "${sign_flags[@]}" "${sparkle_version_directory}/XPCServices/Installer.xpc"
+    /usr/bin/codesign "${sign_flags[@]}" --preserve-metadata=entitlements \
+        "${sparkle_version_directory}/XPCServices/Downloader.xpc"
+    /usr/bin/codesign "${sign_flags[@]}" "${sparkle_version_directory}/Autoupdate"
+    /usr/bin/codesign "${sign_flags[@]}" "${sparkle_version_directory}/Updater.app"
+    /usr/bin/codesign "${sign_flags[@]}" "$sparkle_framework"
+fi
+/usr/bin/codesign "${sign_flags[@]}" "$staged_app"
+/usr/bin/codesign --verify --deep --strict --all-architectures "$staged_app"
 check_output
 if [[ -d "$output_app" ]]; then
     /bin/mv "$output_app" "$previous_app"

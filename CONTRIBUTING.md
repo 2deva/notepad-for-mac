@@ -21,7 +21,7 @@ git switch -c fix/short-description
 ./scripts/build.sh
 ```
 
-The app builds with Apple’s AppKit and Foundation frameworks. The build script creates a local app bundle, and **Install Notepad.command** installs a copy in `~/Applications`.
+The app builds with Apple’s AppKit and Foundation frameworks. The first build downloads and verifies the pinned Sparkle framework. The build script creates a local app bundle, and **Install Notepad.command** installs a copy in `~/Applications`.
 
 ## Report a bug
 
@@ -82,6 +82,29 @@ To build a universal preview for Apple silicon and Intel Macs, run the following
 ```
 
 The script writes `build/Notepad-<version>-preview.dmg`, using the version in `Resources/Info.plist`. Open it in Finder to check the drag-to-Applications install. The GitHub Actions build also produces a preview for review.
+
+### Publish an in-app update
+
+Notepad reads the HTTPS feed in [updates/appcast.xml](updates/appcast.xml). Sparkle verifies the DMG against the Ed25519 public key in `Resources/Info.plist` before opening the download. This works with the ad-hoc preview DMG. Keep the matching private key in the release Mac's Keychain under the Sparkle account `com.kudala.notepad`, with a secure backup kept outside the repository.
+
+1. Increase `CFBundleVersion` and give the release a new `CFBundleShortVersionString` so its DMG has a unique filename.
+2. Build and verify the disk image. Upload that exact file to a new GitHub release tagged at the build commit.
+3. Generate the appcast from the verified release file with the pinned Sparkle tools. For example, for a 1.7 preview:
+
+    ```bash
+    sparkle_archive="$(./scripts/fetch-sparkle.sh)"
+    mkdir -p build/sparkle-tools
+    tar -xf "$sparkle_archive" -C build/sparkle-tools ./bin
+    appcast_directory="$(mktemp -d "$PWD/build/appcast.XXXXXXXX")"
+    cp build/Notepad-1.7-preview.dmg "$appcast_directory/"
+    build/sparkle-tools/bin/generate_appcast \
+        --account com.kudala.notepad --maximum-deltas 0 \
+        --download-url-prefix 'https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.7.0-preview/' \
+        "$appcast_directory"
+    cp "$appcast_directory/appcast.xml" updates/appcast.xml
+    ```
+
+4. Before updating the live feed, test installation and relaunch using a previous updater-enabled build and sample notes. Check that the new build can restore the same drafts. Commit the appcast only after the linked download is available. Give any replacement build its own version and signed DMG.
 
 ### Prepare a public download
 

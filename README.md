@@ -27,6 +27,12 @@ File opening and saving, Find, and separate undo history for each tab are availa
 
 The app is written in Objective-C using AppKit and Foundation. Notes are stored on your Mac, and the source builds with Apple’s tools.
 
+## Updates
+
+Choose **Notepad → Check for Updates…** to look for a new version. To let Notepad check in the background, enable **Automatically check for updates** in Settings. When a new version is found, a download button appears in the window. Click it to review and install the update.
+
+If your copy of Notepad predates the update menu, install the newer app from a disk image once.
+
 ## Install
 
 Notepad runs on macOS 13 Ventura or later. The disk image includes one app for both Apple silicon and Intel Macs.

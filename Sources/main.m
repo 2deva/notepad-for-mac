@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import <Sparkle/Sparkle.h>
 #import "EditorTypography.h"
 #import "LiveEditor.h"
 #import "LiveMarkdown.h"
@@ -87,7 +88,8 @@ static NSDate *FileModificationDate(NSURL *url) {
 }
 @end
 
-@interface NPApp : NSObject <NSApplicationDelegate, NSWindowDelegate, NSTextViewDelegate>
+@interface NPApp : NSObject <NSApplicationDelegate, NSWindowDelegate, NSTextViewDelegate,
+                             SPUStandardUserDriverDelegate>
 @property (nonatomic, strong) NSWindow *window;
 @property (nonatomic, strong) NSView *editorHost;
 @property (nonatomic, strong) NSView *tabStrip;
@@ -96,6 +98,8 @@ static NSDate *FileModificationDate(NSURL *url) {
 @property (nonatomic, strong) NSLayoutConstraint *tabSeparatorHeight;
 @property (nonatomic, strong) NSBox *tabBarBackground;
 @property (nonatomic, strong) NPSettingsWindowController *settingsController;
+@property (nonatomic, strong) SPUStandardUpdaterController *updaterController;
+@property (nonatomic, strong) NSTitlebarAccessoryViewController *updateAccessory;
 @property (nonatomic, strong) NSMenuItem *formatMenuItem;
 @property (nonatomic, strong) NSMenuItem *formatDivider;
 @property (nonatomic, strong) NSMenuItem *taskDivider;
@@ -186,6 +190,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         _tabViews = [NSMutableDictionary dictionary];
         _editors = [NSMutableDictionary dictionary];
         _pendingOpenPaths = [NSMutableArray array];
+        _updaterController = [[SPUStandardUpdaterController alloc] initWithStartingUpdater:NO
+                                                                          updaterDelegate:nil
+                                                                        userDriverDelegate:self];
         NPRegisterSettingsDefaults(NSUserDefaults.standardUserDefaults);
         [self readSettings];
         if (self.restoresTabs) {
@@ -206,6 +213,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NSMenu *bar = [[NSMenu alloc] initWithTitle:@""];
     NSMenu *app = Submenu(bar, @"Notepad");
     [app addItem:MenuItem(@"About Notepad", @selector(orderFrontStandardAboutPanel:), @"", 0, NSApp)];
+    [app addItem:MenuItem(@"Check for Updates…", @selector(checkForUpdates:), @"", 0, self.updaterController)];
     [app addItem:NSMenuItem.separatorItem];
     [app addItem:MenuItem(@"Settings…", @selector(showSettings:), @",", cmd, self)];
     [app addItem:NSMenuItem.separatorItem];
@@ -303,6 +311,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
             initWithDefaults:NSUserDefaults.standardUserDefaults
             settingsChanged:^{ [app applySettings]; }
             wordWrapChanged:^(BOOL wrap) { [app updateWordWrap:wrap]; }];
+        [self.settingsController bindAutomaticUpdateChecksToUpdater:self.updaterController.updater];
     }
     [self.settingsController refreshWithWordWrap:self.session.wrapsLines];
     [self.settingsController showWindow:sender];
@@ -522,6 +531,38 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         [self.pendingOpenPaths removeAllObjects];
         [self application:NSApp openFiles:paths];
     }
+    [self.updaterController startUpdater];
+}
+
+- (BOOL)supportsGentleScheduledUpdateReminders {
+    return YES;
+}
+
+- (BOOL)standardUserDriverShouldHandleShowingScheduledUpdate:(SUAppcastItem *)update
+                                          andInImmediateFocus:(BOOL)immediateFocus {
+    return NO;
+}
+
+- (void)standardUserDriverWillHandleShowingUpdate:(BOOL)handleShowingUpdate
+                                       forUpdate:(SUAppcastItem *)update
+                                           state:(SPUUserUpdateState *)state {
+    if (handleShowingUpdate) return;
+
+    NSString *label = [NSString stringWithFormat:@"Show Notepad %@ update", update.displayVersionString];
+    NSButton *button = IconButton(@"arrow.down.circle", label, self.updaterController, @selector(checkForUpdates:));
+    button.accessibilityIdentifier = @"NotepadUpdateButton";
+    button.frame = NSMakeRect(0, 0, 34, 24);
+
+    NSTitlebarAccessoryViewController *accessory = [[NSTitlebarAccessoryViewController alloc] init];
+    accessory.layoutAttribute = NSLayoutAttributeRight;
+    accessory.view = button;
+    [self.window addTitlebarAccessoryViewController:accessory];
+    self.updateAccessory = accessory;
+}
+
+- (void)standardUserDriverWillFinishUpdateSession {
+    [self.updateAccessory removeFromParentViewController];
+    self.updateAccessory = nil;
 }
 
 - (void)recoverUnreadableSession {
