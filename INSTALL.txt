@@ -1,4 +1,4 @@
-Notepad for Mac 1.6
+Notepad for Mac
 
 Install on macOS 13 Ventura or later
 
@@ -13,8 +13,8 @@ folder containing the existing copy and choose Replace. The source
 installer uses ~/Applications. Enter that path in Finder with
 Shift+Command+G. Your drafts and tabs carry over.
 
-The GitHub Actions disk image is a preview with a local signature.
-macOS may block it on first launch.
+The public disk image from GitHub Releases is signed with Developer ID
+and notarized by Apple.
 
 Build and install from source
 
