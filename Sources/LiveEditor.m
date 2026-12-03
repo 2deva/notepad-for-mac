@@ -664,6 +664,19 @@ static void SetListLevel(NSMutableAttributedString *text, NSUInteger level) {
         [self applyBlockStyle:NPBlockBody];
         return;
     }
+    if (self.sortCompletedTasks && IsTask(style) && caret == [self contentEndOfParagraph:paragraph]) {
+        NSRange replacementRange;
+        NSRange newSelection;
+        NPBlockStyle trailing;
+        NSUInteger level;
+        NSAttributedString *sorted = NPTaskListByInsertingUnchecked(self.textStorage, self.trailingBlock,
+            self.trailingListLevel, paragraph.location, &replacementRange, &newSelection, &trailing, &level);
+        if (sorted) {
+            [self replaceRange:replacementRange withAttributedText:sorted trailingBlock:trailing listLevel:level
+                      selection:newSelection actionName:@"Insert New Line"];
+            return;
+        }
+    }
     NPBlockStyle nextStyle = IsTask(style) ? NPBlockTaskUnchecked : (IsList(style) || style == NPBlockCode || style == NPBlockQuote) ? style : NPBlockBody;
     NSUInteger offset = caret - paragraph.location;
     NSMutableAttributedString *replacement = [[current attributedSubstringFromRange:NSMakeRange(0, offset)] mutableCopy];
