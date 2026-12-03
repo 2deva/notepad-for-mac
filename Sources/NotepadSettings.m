@@ -41,6 +41,7 @@ static NSStackView *SettingsSection(NSString *title, NSArray<NSView *> *controls
 @property (nonatomic, strong) NSArray<NSButton *> *featureButtons;
 @property (nonatomic, strong) NSButton *sortCompletedButton;
 @property (nonatomic, strong) NSButton *wrapButton;
+@property (nonatomic, strong) NSButton *automaticUpdateChecksButton;
 @property (nonatomic, strong) NSPopUpButton *themePopup;
 @property (nonatomic, strong) NSPopUpButton *fontPopup;
 @property (nonatomic, strong) NSTextField *textSizeLabel;
@@ -91,10 +92,14 @@ static NSStackView *SettingsSection(NSString *title, NSArray<NSView *> *controls
     showTabs.toolTip = @"The tab bar still appears when more than one tab is open.";
     self.featureButtons = @[markdown, checkboxes, self.sortCompletedButton, restore, showTabs];
 
+    self.automaticUpdateChecksButton = [NSButton checkboxWithTitle:@"Automatically check for updates"
+                                                            target:nil action:nil];
+
     NSStackView *stack = [NSStackView stackViewWithViews:@[
         SettingsSection(@"Editing", @[markdown, checkboxes, sortRow, self.wrapButton]),
         SettingsSection(@"Tabs & Drafts", @[restore, showTabs]),
         SettingsSection(@"Appearance", @[[self appearanceControls]]),
+        SettingsSection(@"Updates", @[self.automaticUpdateChecksButton]),
     ]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
@@ -154,6 +159,11 @@ static NSStackView *SettingsSection(NSString *title, NSArray<NSView *> *controls
     [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
     [grid columnAtIndex:1].xPlacement = NSGridCellPlacementLeading;
     return grid;
+}
+
+- (void)bindAutomaticUpdateChecksToUpdater:(SPUUpdater *)updater {
+    [self.automaticUpdateChecksButton bind:NSValueBinding toObject:updater
+                              withKeyPath:@"automaticallyChecksForUpdates" options:nil];
 }
 
 - (void)refreshWithWordWrap:(BOOL)wordWrap {
