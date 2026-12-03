@@ -81,7 +81,8 @@ trap 'exit 143' TERM
 printf 'Building Notepad…\n'
 /bin/mkdir -p "${staged_app}/Contents/MacOS" "${staged_app}/Contents/Resources"
 /bin/cp "${project_directory}/Resources/Info.plist" "${staged_app}/Contents/Info.plist"
-/bin/cp "${project_directory}/Resources/Notepad.icns" "${staged_app}/Contents/Resources/Notepad.icns"
+/bin/cp "${project_directory}/Resources/Assets.car" "${project_directory}/Resources/Notepad.icns" \
+    "${staged_app}/Contents/Resources/"
 
 /usr/bin/xcrun --sdk macosx clang \
     "${compiler_flags[@]}" \

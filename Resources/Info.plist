@@ -36,7 +36,9 @@
     <key>CFBundleExecutable</key>
     <string>Notepad</string>
     <key>CFBundleIconFile</key>
-    <string>Notepad.icns</string>
+    <string>Notepad</string>
+    <key>CFBundleIconName</key>
+    <string>Notepad</string>
     <key>CFBundleIdentifier</key>
     <string>com.kudala.notepad</string>
     <key>CFBundleInfoDictionaryVersion</key>
