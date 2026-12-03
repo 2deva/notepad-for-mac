@@ -1,7 +1,14 @@
-<?xml version="1.0" encoding="utf-8"?>
-<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+<?xml version="1.0" standalone="yes"?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
     <channel>
-        <title>Notepad for Mac Updates</title>
-        <link>https://github.com/kudala-bharani/notepad-for-mac/releases</link>
+        <title>Notepad</title>
+        <item>
+            <title>1.7</title>
+            <pubDate>Wed, 02 Dec 2026 23:48:43 -0500</pubDate>
+            <sparkle:version>9</sparkle:version>
+            <sparkle:shortVersionString>1.7</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.7.0-preview/Notepad-1.7-preview.dmg" length="2978849" type="application/octet-stream" sparkle:edSignature="58gKN2mdmYVOsoFN7CesR3RhIP+a5GDX2OB5rnBZA7YC3szpFQDERaiUVjamJ8UXeJ3L0+E3aiExjKqeWwy0DA=="/>
+        </item>
     </channel>
 </rss>
