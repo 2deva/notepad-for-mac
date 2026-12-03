@@ -87,12 +87,17 @@ static NSUInteger MappedPosition(NSUInteger position, BOOL preferPrevious,
     return position;
 }
 
-NSAttributedString *NPTaskListByToggling(NSAttributedString *document, NPBlockStyle trailingBlock,
+typedef NS_ENUM(NSUInteger, NPTaskListEdit) {
+    NPTaskListToggle,
+    NPTaskListToggleAndSort,
+    NPTaskListInsertUnchecked,
+};
+
+static NSAttributedString *EditTaskList(NSAttributedString *document, NPBlockStyle trailingBlock,
                                         NSUInteger trailingListLevel, NSRange selection,
-                                        NSUInteger targetParagraphLocation, BOOL sortCompletedTasks,
-                                        NSRange *replacementRange,
-                                        NSRange *newSelection, NPBlockStyle *newTrailingBlock,
-                                        NSUInteger *newTrailingListLevel) {
+                                        NSUInteger targetParagraphLocation, NPTaskListEdit edit,
+                                        NSRange *replacementRange, NSRange *newSelection,
+                                        NPBlockStyle *newTrailingBlock, NSUInteger *newTrailingListLevel) {
     *newTrailingBlock = trailingBlock;
     *newTrailingListLevel = trailingListLevel;
     selection.location = MIN(selection.location, document.length);
@@ -120,6 +125,19 @@ NSAttributedString *NPTaskListByToggling(NSAttributedString *document, NPBlockSt
     NSUInteger end = target + 1;
     while (end < paragraphs.count && InSiblingList(paragraphs[end], level)) end++;
 
+    BOOL inserting = edit == NPTaskListInsertUnchecked;
+    if (inserting) {
+        BOOL followsCompleted = NO;
+        for (NSUInteger index = first; index <= target; index++) {
+            NPTaskParagraph *paragraph = paragraphs[index];
+            if (paragraph.level == level && paragraph.style == NPBlockTaskChecked) {
+                followsCompleted = YES;
+                break;
+            }
+        }
+        if (!followsCompleted) return nil;
+    }
+
     NSMutableArray<NPTaskUnit *> *units = [NSMutableArray array];
     NSMutableArray<NSString *> *separators = [NSMutableArray array];
     NSUInteger index = first;
@@ -142,7 +160,7 @@ NSAttributedString *NPTaskListByToggling(NSAttributedString *document, NPBlockSt
             if (last.level) attributes[NPListLevelAttribute] = @(last.level);
             unit.endingAttributes = attributes;
         }
-        if (index == target) {
+        if (!inserting && index == target) {
             unit.style = head.style == NPBlockTaskChecked ? NPBlockTaskUnchecked : NPBlockTaskChecked;
             NSUInteger headLength = MIN(head.range.length, unit.body.length);
             if (headLength) [unit.body addAttribute:NPBlockStyleAttribute value:@(unit.style) range:NSMakeRange(0, headLength)];
@@ -157,12 +175,29 @@ NSAttributedString *NPTaskListByToggling(NSAttributedString *document, NPBlockSt
         index = next;
     }
 
+    NPTaskUnit *newTask = nil;
+    if (inserting) {
+        newTask = [[NPTaskUnit alloc] init];
+        newTask.style = NPBlockTaskUnchecked;
+        newTask.body = [[NSMutableAttributedString alloc] initWithString:@""];
+        NSMutableDictionary *attributes = [@{NPBlockStyleAttribute: @(newTask.style)} mutableCopy];
+        if (level) attributes[NPListLevelAttribute] = @(level);
+        newTask.endingAttributes = attributes;
+        [units addObject:newTask];
+    }
+
     NSArray<NPTaskUnit *> *ordered = units;
-    if (sortCompletedTasks) {
+    if (edit != NPTaskListToggle) {
         NSMutableArray<NPTaskUnit *> *sorted = [NSMutableArray arrayWithCapacity:units.count];
         for (NPTaskUnit *unit in units) if (unit.style == NPBlockTaskUnchecked) [sorted addObject:unit];
         for (NPTaskUnit *unit in units) if (unit.style == NPBlockTaskChecked) [sorted addObject:unit];
         ordered = sorted;
+    }
+
+    if (newTask) {
+        NSUInteger position = [ordered indexOfObjectIdenticalTo:newTask];
+        NSString *separator = separators[position ? position - 1 : 0];
+        [separators insertObject:separator.length ? separator : @"\n" atIndex:position];
     }
 
     NSMutableAttributedString *result = [[NSMutableAttributedString alloc] initWithString:@""];
@@ -172,16 +207,29 @@ NSAttributedString *NPTaskListByToggling(NSAttributedString *document, NPBlockSt
         unit.outputLocation = originalStart + result.length;
         [result appendAttributedString:unit.body];
         NSString *separator = separators[position];
+        // Keep adjacent CR and LF separators from becoming a single paragraph break.
+        if (newTask) {
+            if ([separator hasPrefix:@"\n"] && [result.string hasSuffix:@"\r"]) {
+                separator = @"\r\n";
+            } else if ([separator isEqualToString:@"\r"] && position + 1 < ordered.count &&
+                       [ordered[position + 1].body.string hasPrefix:@"\n"]) {
+                separator = @"\r\n";
+            }
+        }
         unit.outputSeparatorLength = separator.length;
         [result appendAttributedString:[[NSAttributedString alloc] initWithString:separator attributes:unit.endingAttributes]];
     }
     NPTaskParagraph *lastParagraph = paragraphs[end - 1];
     *replacementRange = NSMakeRange(originalStart, NSMaxRange(lastParagraph.range) - originalStart);
-    NSUInteger mappedStart = MappedPosition(selection.location, NO, units, document.length);
-    NSUInteger mappedEnd = selection.length ? MappedPosition(NSMaxRange(selection), YES, units, document.length) : mappedStart;
-    NSUInteger newLength = document.length - replacementRange->length + result.length;
-    NSUInteger start = MIN(mappedStart, mappedEnd);
-    *newSelection = NSMakeRange(MIN(start, newLength), MIN(MAX(mappedStart, mappedEnd) - start, newLength - MIN(start, newLength)));
+    if (newTask) {
+        *newSelection = NSMakeRange(newTask.outputLocation, 0);
+    } else {
+        NSUInteger mappedStart = MappedPosition(selection.location, NO, units, document.length);
+        NSUInteger mappedEnd = selection.length ? MappedPosition(NSMaxRange(selection), YES, units, document.length) : mappedStart;
+        NSUInteger newLength = document.length - replacementRange->length + result.length;
+        NSUInteger start = MIN(mappedStart, mappedEnd);
+        *newSelection = NSMakeRange(MIN(start, newLength), MIN(MAX(mappedStart, mappedEnd) - start, newLength - MIN(start, newLength)));
+    }
 
     if (end == paragraphs.count) {
         NPTaskUnit *lastUnit = ordered.lastObject;
@@ -191,4 +239,23 @@ NSAttributedString *NPTaskListByToggling(NSAttributedString *document, NPBlockSt
         }
     }
     return result;
+}
+
+NSAttributedString *NPTaskListByToggling(NSAttributedString *document, NPBlockStyle trailingBlock,
+                                        NSUInteger trailingListLevel, NSRange selection,
+                                        NSUInteger targetParagraphLocation, BOOL sortCompletedTasks,
+                                        NSRange *replacementRange, NSRange *newSelection,
+                                        NPBlockStyle *newTrailingBlock, NSUInteger *newTrailingListLevel) {
+    NPTaskListEdit edit = sortCompletedTasks ? NPTaskListToggleAndSort : NPTaskListToggle;
+    return EditTaskList(document, trailingBlock, trailingListLevel, selection, targetParagraphLocation, edit,
+                        replacementRange, newSelection, newTrailingBlock, newTrailingListLevel);
+}
+
+NSAttributedString *NPTaskListByInsertingUnchecked(NSAttributedString *document, NPBlockStyle trailingBlock,
+                                                  NSUInteger trailingListLevel, NSUInteger targetParagraphLocation,
+                                                  NSRange *replacementRange, NSRange *newSelection,
+                                                  NPBlockStyle *newTrailingBlock, NSUInteger *newTrailingListLevel) {
+    return EditTaskList(document, trailingBlock, trailingListLevel, NSMakeRange(targetParagraphLocation, 0),
+                        targetParagraphLocation, NPTaskListInsertUnchecked,
+                        replacementRange, newSelection, newTrailingBlock, newTrailingListLevel);
 }
