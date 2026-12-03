@@ -18,8 +18,35 @@ static void Expect(BOOL condition, NSString *message) {
 }
 
 @interface NPLiveEditor (CheckboxHitTesting)
-- (NSArray<NSValue *> *)checkboxHitRects;
+- (NPBlockStyle)blockForParagraph:(NSRange)paragraph;
 - (BOOL)checkboxHitRectContainsPoint:(NSPoint)point;
+- (BOOL)toggleTaskAtPoint:(NSPoint)point origin:(NSPoint)origin;
+@end
+
+@interface CheckboxCursorTestEditor : NPLiveEditor
+@property (nonatomic) NSUInteger paragraphReads;
+@property (nonatomic, strong) NSMutableArray<NSValue *> *capturedArrowRects;
+- (NSArray<NSValue *> *)checkboxCursorRects;
+@end
+
+@implementation CheckboxCursorTestEditor
+- (NPBlockStyle)blockForParagraph:(NSRange)paragraph {
+    self.paragraphReads++;
+    return [super blockForParagraph:paragraph];
+}
+
+- (void)addCursorRect:(NSRect)rect cursor:(NSCursor *)cursor {
+    if (cursor == NSCursor.arrowCursor) [self.capturedArrowRects addObject:[NSValue valueWithRect:rect]];
+    [super addCursorRect:rect cursor:cursor];
+}
+
+- (NSArray<NSValue *> *)checkboxCursorRects {
+    NSMutableArray<NSValue *> *rects = [NSMutableArray array];
+    self.capturedArrowRects = rects;
+    [self resetCursorRects];
+    self.capturedArrowRects = nil;
+    return rects;
+}
 @end
 
 @interface EditorDelegate : NSObject <NSTextViewDelegate>
@@ -254,11 +281,11 @@ static void TestCheckboxes(NPLiveEditor *editor) {
     puts("PASS checkboxes and undo");
 }
 
-static void TestCheckboxCursors(NPLiveEditor *editor) {
+static void TestCheckboxCursors(CheckboxCursorTestEditor *editor) {
     [editor configureMarkdownEnabled:NO checkboxesEnabled:YES sortCompletedTasks:NO];
     Load(editor, @"Buy milk", NPBlockTaskUnchecked, 0);
     [editor.layoutManager ensureLayoutForTextContainer:editor.textContainer];
-    NSArray<NSValue *> *rects = [editor checkboxHitRects];
+    NSArray<NSValue *> *rects = [editor checkboxCursorRects];
     Expect(rects.count == 1, @"An enabled checkbox exposes one clickable area.");
     NSRect box = rects.firstObject.rectValue;
     Expect(NSWidth(box) > 0 && NSHeight(box) > 0, @"The checkbox hit area has a usable size.");
@@ -270,14 +297,49 @@ static void TestCheckboxCursors(NPLiveEditor *editor) {
     Select(editor, 0);
     Perform(editor, ^{ [editor toggleTaskAtSelection]; });
     [editor.layoutManager ensureLayoutForTextContainer:editor.textContainer];
-    rects = [editor checkboxHitRects];
+    rects = [editor checkboxCursorRects];
     Expect(rects.count == 1, @"A checked checkbox still exposes a clickable area.");
     box = rects.firstObject.rectValue;
     Expect([editor checkboxHitRectContainsPoint:NSMakePoint(NSMidX(box), NSMidY(box))],
            @"The center of a checked box is treated as the checkbox.");
 
+    CGFloat boxWidth = NSWidth(box);
+    [editor configureTextSize:22 fontName:@""];
+    rects = [editor checkboxCursorRects];
+    Expect(rects.count == 1 && NSWidth(rects.firstObject.rectValue) > boxWidth,
+           @"Cursor rectangles follow checkbox size changes.");
+    [editor configureTextSize:14 fontName:@""];
+
+    Load(editor, @"Buy milk\n", NPBlockTaskUnchecked, 0);
+    rects = [editor checkboxCursorRects];
+    Expect(rects.count == 2, @"An empty trailing checkbox has a cursor rectangle.");
+    NSRect trailingBox = rects.lastObject.rectValue;
+    NSPoint trailingPoint = NSMakePoint(NSMidX(trailingBox), NSMidY(trailingBox));
+    Expect([editor checkboxHitRectContainsPoint:trailingPoint], @"Hover finds the trailing checkbox.");
+    __block BOOL toggled = NO;
+    Perform(editor, ^{
+        toggled = [editor toggleTaskAtPoint:trailingPoint origin:editor.textContainerOrigin];
+    });
+    Expect(toggled && TrailingBlock(editor) == NPBlockTaskChecked, @"Clicking the trailing box toggles it.");
+
+    NSMutableString *note = [NSMutableString string];
+    for (NSUInteger i = 0; i < 1000; i++) [note appendString:@"A line of plain text\n"];
+    Load(editor, note, NPBlockBody, 0);
+    Select(editor, 0);
+    NSPoint textPoint = NSMakePoint(80, 10);
+    editor.paragraphReads = 0;
+    Expect(![editor checkboxHitRectContainsPoint:textPoint] && editor.paragraphReads <= 1,
+           @"Hovering ordinary text checks at most one paragraph.");
+    editor.paragraphReads = 0;
+    Expect(![editor toggleTaskAtPoint:textPoint origin:editor.textContainerOrigin] && editor.paragraphReads <= 1,
+           @"Clicking ordinary text checks at most one paragraph.");
+    editor.paragraphReads = 0;
+    Expect([editor checkboxCursorRects].count == 0 && editor.paragraphReads < 100,
+           @"Resetting checkbox cursors only inspects visible paragraphs.");
+
     [editor configureMarkdownEnabled:NO checkboxesEnabled:NO sortCompletedTasks:NO];
-    Expect([editor checkboxHitRects].count == 0, @"Disabled checkboxes do not expose a clickable area.");
+    Load(editor, @"Buy milk", NPBlockTaskUnchecked, 0);
+    Expect([editor checkboxCursorRects].count == 0, @"Disabled checkboxes do not expose a cursor rectangle.");
     puts("PASS checkbox cursors");
 }
 
@@ -395,7 +457,7 @@ int main(void) {
                                                      styleMask:NSWindowStyleMaskTitled
                                                        backing:NSBackingStoreBuffered defer:NO];
         window.releasedWhenClosed = NO;
-        NPLiveEditor *editor = [[NPLiveEditor alloc] initWithFrame:window.contentView.bounds];
+        CheckboxCursorTestEditor *editor = [[CheckboxCursorTestEditor alloc] initWithFrame:window.contentView.bounds];
         (void)editor.layoutManager;
         editor.richText = YES;
         editor.editable = YES;
