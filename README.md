@@ -1,5 +1,7 @@
 # Notepad for Mac
 
+<img src="Resources/Notepad.png" alt="Notepad for Mac logo" width="160">
+
 I missed Windows Notepad after switching to a Mac, so I built the notepad I wanted.
 
 Notepad for Mac is a native macOS app for quick notes and plain-text files. Write in a simple editor, open a tab when you need another note, and turn on writing tools in Settings when you want them.
