@@ -17,6 +17,11 @@ static void Expect(BOOL condition, NSString *message) {
     exit(EXIT_FAILURE);
 }
 
+@interface NPLiveEditor (CheckboxHitTesting)
+- (NSArray<NSValue *> *)checkboxHitRects;
+- (BOOL)checkboxHitRectContainsPoint:(NSPoint)point;
+@end
+
 @interface EditorDelegate : NSObject <NSTextViewDelegate>
 @property (nonatomic, strong) NSUndoManager *manager;
 @end
@@ -249,6 +254,33 @@ static void TestCheckboxes(NPLiveEditor *editor) {
     puts("PASS checkboxes and undo");
 }
 
+static void TestCheckboxCursors(NPLiveEditor *editor) {
+    [editor configureMarkdownEnabled:NO checkboxesEnabled:YES sortCompletedTasks:NO];
+    Load(editor, @"Buy milk", NPBlockTaskUnchecked, 0);
+    [editor.layoutManager ensureLayoutForTextContainer:editor.textContainer];
+    NSArray<NSValue *> *rects = [editor checkboxHitRects];
+    Expect(rects.count == 1, @"An enabled checkbox exposes one clickable area.");
+    NSRect box = rects.firstObject.rectValue;
+    Expect(NSWidth(box) > 0 && NSHeight(box) > 0, @"The checkbox hit area has a usable size.");
+    Expect([editor checkboxHitRectContainsPoint:NSMakePoint(NSMidX(box), NSMidY(box))],
+           @"The center of an unchecked box is treated as the checkbox.");
+    Expect(![editor checkboxHitRectContainsPoint:NSMakePoint(NSMaxX(box) + 24, NSMidY(box))],
+           @"Text to the right of a checkbox keeps the text insertion cursor.");
+
+    Select(editor, 0);
+    Perform(editor, ^{ [editor toggleTaskAtSelection]; });
+    [editor.layoutManager ensureLayoutForTextContainer:editor.textContainer];
+    rects = [editor checkboxHitRects];
+    Expect(rects.count == 1, @"A checked checkbox still exposes a clickable area.");
+    box = rects.firstObject.rectValue;
+    Expect([editor checkboxHitRectContainsPoint:NSMakePoint(NSMidX(box), NSMidY(box))],
+           @"The center of a checked box is treated as the checkbox.");
+
+    [editor configureMarkdownEnabled:NO checkboxesEnabled:NO sortCompletedTasks:NO];
+    Expect([editor checkboxHitRects].count == 0, @"Disabled checkboxes do not expose a clickable area.");
+    puts("PASS checkbox cursors");
+}
+
 static void TestMarkdownAndSnapshots(void) {
     NPBlockStyle trailing = NPBlockBody;
     NSUInteger trailingLevel = 0;
@@ -384,6 +416,7 @@ int main(void) {
         TestInlineFormatting(editor);
         TestListNesting(editor);
         TestCheckboxes(editor);
+        TestCheckboxCursors(editor);
         TestMarkdownAndSnapshots();
         TestSessionRoundTrip();
         printf("PASS %lu assertions\n", (unsigned long)assertionCount);
