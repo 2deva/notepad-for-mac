@@ -6,7 +6,7 @@ I missed Windows Notepad after switching to a Mac, so I built the notepad I want
 
 Notepad for Mac is a native macOS app for quick notes and plain-text files. Write in a simple editor, open a tab when you need another note, and turn on writing tools in Settings when you want them.
 
-**[Download Notepad 1.7 preview for Mac (.dmg)](https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.7.0-preview/Notepad-1.7-preview.dmg)**
+**[Download Notepad 1.7.1 preview for Mac (.dmg)](https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.7.1-preview/Notepad-1.7.1.dmg)**
 
 macOS 13 Ventura or later · Apple silicon and Intel · [Installation instructions](#install)
 
@@ -19,6 +19,7 @@ Notepad starts with plain text and the system appearance. Open **Notepad → Set
 - **Markdown formatting** enables live Markdown, the corresponding Format commands, and Paste as Markdown.
 - **Checkboxes** enables interactive task lists independently of Markdown. **Move completed checkboxes to the bottom** groups finished tasks below unfinished tasks when you toggle a checkbox.
 - **Wrap long lines** fits long lines to the editor width.
+- **Check spelling as you type** shows the system spelling indicators for misspelled words. Automatic correction stays off, so the text you type is left as entered.
 - **Restore tabs and drafts on launch** opens previous tabs automatically. **File → Restore Saved Tabs** brings drafts back whenever automatic restore is off.
 - **Always show the tab bar** keeps the bar visible when you have one tab. The bar appears automatically when you open more tabs.
 - **Appearance** offers System, Light, Dark, and Paper themes, with font and text-size controls.
@@ -35,25 +36,15 @@ If your copy of Notepad predates the update menu, install the newer app from a d
 
 ## Install
 
-Notepad runs on macOS 13 Ventura or later. The disk image includes one app for both Apple silicon and Intel Macs.
+Notepad runs on macOS 13 Ventura or later. The public disk image is signed with Developer ID and notarized by Apple. It includes one app for both Apple silicon and Intel Macs.
 
 ### Install from a disk image
 
-1. Use the download link above, or open the [1.7 preview release](https://github.com/kudala-bharani/notepad-for-mac/releases/tag/v1.7.0-preview) and click **Notepad-1.7-preview.dmg** under **Assets**.
+1. Use the download link above, or open the [1.7.1 preview release](https://github.com/kudala-bharani/notepad-for-mac/releases/tag/v1.7.1-preview) and click **Notepad-1.7.1.dmg** under **Assets**.
 2. Double-click the `.dmg` in Finder. Drag **Notepad** onto the **Applications** shortcut in the window.
 3. Eject the disk image in Finder, then open **Notepad** from Applications. You can delete the downloaded disk image after that.
 
 **Updating a previous installation?** Quit Notepad with **⌘Q** first. Drag the app from the disk image into the folder that contains your existing copy and choose **Replace**. The source installer uses your home Applications folder. To open it in Finder, press **⇧⌘G**, enter `~/Applications`, and press Return. Your tabs and drafts are stored separately. Bring them back with **File → Restore Saved Tabs**, or turn on automatic restore in Settings.
-
-### If Apple can’t verify Notepad on first launch
-
-The preview uses a local signature. macOS may ask you to approve this copy of Notepad on first launch.
-
-1. Open **Notepad** from your Applications folder. If the verification alert appears, dismiss it with **Done** or **Cancel**.
-2. Open **Apple menu → System Settings → Privacy & Security** and scroll to **Security**. Find the entry for **Notepad** and choose **Open Anyway**. On some macOS versions, click **Open** first.
-3. Confirm that you want to open Notepad and authenticate if prompted. After that, you can launch this copy normally.
-
-If the button is missing, try opening Notepad once more, then return to Settings. The button is available for about an hour after a blocked attempt. If macOS says the app **will damage your computer** or **is damaged**, discard that copy. [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445)
 
 ### Install from the source ZIP
 
@@ -62,7 +53,7 @@ If the button is missing, try opening Notepad once more, then return to Settings
 3. If Notepad is running, quit it with **⌘Q**. In the extracted folder, double-click **Install Notepad.command**.
 4. A Terminal window opens and runs the installer. It builds Notepad on your Mac, installs it at `~/Applications/Notepad.app`, and launches it. After that you can open Notepad from Spotlight.
 
-If Terminal asks for Apple’s Command Line Tools, run `xcode-select --install` in Terminal, finish Apple’s installation, then double-click **Install Notepad.command** again. If Finder blocks the command file, follow the verification steps above and look for **Install Notepad.command** in Privacy & Security. [More installation details](INSTALL.txt)
+If Terminal asks for Apple’s Command Line Tools, run `xcode-select --install` in Terminal, finish Apple’s installation, then double-click **Install Notepad.command** again. The source installer builds and signs its copy locally. If Finder blocks the command file, dismiss the alert, open **System Settings → Privacy & Security**, and choose **Open Anyway** for **Install Notepad.command** under **Security**. [More installation details](INSTALL.txt)
 
 ## Writing and formatting
 

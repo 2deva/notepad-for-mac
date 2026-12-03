@@ -343,6 +343,94 @@ static void TestCheckboxCursors(CheckboxCursorTestEditor *editor) {
     puts("PASS checkbox cursors");
 }
 
+static void TestNewCheckboxSorting(NPLiveEditor *editor) {
+    NSString *source = @"- [ ] Open\n- [x] Done";
+    NPBlockStyle trailing;
+    NSUInteger level;
+    NSAttributedString *checklist = NPDecodeMarkdownWithListLevel(source, &trailing, &level);
+    [editor loadDocument:checklist trailingBlock:trailing listLevel:level];
+    Select(editor, editor.string.length);
+    [editor.tabUndoManager removeAllActions];
+    NSRange originalSelection = editor.selectedRange;
+    NSDictionary *originalFormatting = editor.formattingSnapshot;
+
+    Perform(editor, ^{ [editor insertNewline:nil]; });
+    Expect([editor.string isEqualToString:@"Open\n\nDone"], @"Return after a completed item puts the new checkbox above it.");
+    Expect(NSEqualRanges(editor.selectedRange, NSMakeRange(5, 0)) &&
+           BlockAt(editor.textStorage, 5) == NPBlockTaskUnchecked &&
+           BlockAt(editor.textStorage, 6) == NPBlockTaskChecked, @"The caret follows the new unchecked item.");
+    [editor.tabUndoManager undo];
+    Expect([editor.string isEqualToString:checklist.string] &&
+           [editor.formattingSnapshot isEqual:originalFormatting] &&
+           NSEqualRanges(editor.selectedRange, originalSelection), @"One Undo restores the list, formatting, and caret.");
+    [editor.tabUndoManager redo];
+    Expect([editor.string isEqualToString:@"Open\n\nDone"] &&
+           NSEqualRanges(editor.selectedRange, NSMakeRange(5, 0)), @"One Redo restores the new checkbox and caret.");
+    Type(editor, @"New");
+    Expect([editor.string isEqualToString:@"Open\nNew\nDone"], @"Typing continues in the moved checkbox.");
+
+    for (NSString *lineEnding in @[@"\r", @"\r\n"]) {
+        source = [@[@"- [ ] Open", @"- [x] Done"] componentsJoinedByString:lineEnding];
+        checklist = NPDecodeMarkdownWithListLevel(source, &trailing, &level);
+        [editor loadDocument:checklist trailingBlock:trailing listLevel:level];
+        Select(editor, editor.string.length);
+        Perform(editor, ^{ [editor insertNewline:nil]; });
+        NSString *expected = [@[@"Open", @"", @"Done"] componentsJoinedByString:lineEnding];
+        Expect([editor.string isEqualToString:expected] &&
+               NSEqualRanges(editor.selectedRange, NSMakeRange(4 + lineEnding.length, 0)) &&
+               BlockAt(editor.textStorage, editor.selectedRange.location) == NPBlockTaskUnchecked,
+               @"A sorted insertion keeps the existing line ending and a separate unchecked paragraph.");
+    }
+
+    source = @"- [ ] First\n- [x] \n    - [ ] Child\r- [x] Done\r- [ ] Open";
+    checklist = NPDecodeMarkdownWithListLevel(source, &trailing, &level);
+    [editor loadDocument:checklist trailingBlock:trailing listLevel:level];
+    Select(editor, NSMaxRange([editor.string rangeOfString:@"Done"]));
+    Perform(editor, ^{ [editor insertNewline:nil]; });
+    Expect([editor.string isEqualToString:@"First\nOpen\r\r\n\nChild\rDone"] &&
+           BlockAt(editor.textStorage, 11) == NPBlockTaskUnchecked &&
+           BlockAt(editor.textStorage, 13) == NPBlockTaskChecked &&
+           NPListLevelAt(editor.textStorage, 14) == 1, @"Mixed line endings keep the new checkbox separate from an empty parent.");
+
+    source = @"Notes\r- [x] First\n- [x] Second\r\nAfter\n- [x] Other list";
+    checklist = NPDecodeMarkdownWithListLevel(source, &trailing, &level);
+    [editor loadDocument:checklist trailingBlock:trailing listLevel:level];
+    Select(editor, NSMaxRange([editor.string rangeOfString:@"First"]));
+    [editor.tabUndoManager removeAllActions];
+    originalSelection = editor.selectedRange;
+
+    Perform(editor, ^{ [editor insertNewline:nil]; });
+    NSString *boundaryExpected = @"Notes\r- [ ] \r\n- [x] First\n- [x] Second\r\nAfter\n- [x] Other list";
+    Expect([NPEncodeMarkdownWithListLevel(editor.textStorage, TrailingBlock(editor), TrailingLevel(editor))
+           isEqualToString:boundaryExpected], @"A sorted insertion after a bare CR keeps the new item and the surrounding text.");
+    Expect(NSEqualRanges(editor.selectedRange, NSMakeRange(6, 0)) &&
+           BlockAt(editor.textStorage, editor.selectedRange.location) == NPBlockTaskUnchecked,
+           @"The caret starts the new checkbox at the mixed line ending boundary.");
+    [editor.tabUndoManager undo];
+    Expect([NPEncodeMarkdownWithListLevel(editor.textStorage, TrailingBlock(editor), TrailingLevel(editor))
+           isEqualToString:source] && NSEqualRanges(editor.selectedRange, originalSelection),
+           @"Undo restores the surrounding line endings and the original caret.");
+
+    source = @"- [x] Parent\n    - [x] Subtask\n        - [ ] Child\n\n- [x] Other list";
+    checklist = NPDecodeMarkdownWithListLevel(source, &trailing, &level);
+    [editor loadDocument:checklist trailingBlock:trailing listLevel:level];
+    Select(editor, NSMaxRange([editor.string rangeOfString:@"Subtask"]));
+    Perform(editor, ^{ [editor insertNewline:nil]; });
+    NSString *expected = @"- [x] Parent\n    - [ ] \n    - [x] Subtask\n        - [ ] Child\n\n- [x] Other list";
+    NSString *encoded = NPEncodeMarkdownWithListLevel(editor.textStorage, TrailingBlock(editor), TrailingLevel(editor));
+    Expect([encoded isEqualToString:expected], @"A new checkbox keeps its level, leaves children with their parent, and stays in its own list.");
+    Expect(NSEqualRanges(editor.selectedRange, NSMakeRange(7, 0)), @"The caret follows an inserted nested checkbox.");
+
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:YES sortCompletedTasks:NO];
+    [editor loadDocument:checklist trailingBlock:trailing listLevel:level];
+    Select(editor, editor.string.length);
+    Perform(editor, ^{ [editor insertNewline:nil]; });
+    Expect([editor.string isEqualToString:[checklist.string stringByAppendingString:@"\n"]] &&
+           TrailingBlock(editor) == NPBlockTaskUnchecked, @"With sorting off, Return puts the new checkbox at the insertion point.");
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:YES sortCompletedTasks:YES];
+    puts("PASS new checkbox sorting");
+}
+
 static void TestMarkdownAndSnapshots(void) {
     NPBlockStyle trailing = NPBlockBody;
     NSUInteger trailingLevel = 0;
@@ -390,7 +478,8 @@ static void TestSettingsDefaults(void) {
     NPRegisterSettingsDefaults(defaults);
     Expect(![defaults boolForKey:NPMarkdownDefaultsKey] && ![defaults boolForKey:NPCheckboxesDefaultsKey] &&
            ![defaults boolForKey:NPSortCompletedDefaultsKey] && ![defaults boolForKey:NPRestoreTabsDefaultsKey] &&
-           ![defaults boolForKey:NPAlwaysShowTabsDefaultsKey], @"Feature settings default to off.");
+           ![defaults boolForKey:NPAlwaysShowTabsDefaultsKey] && ![defaults boolForKey:NPSpellCheckDefaultsKey],
+           @"Feature settings default to off.");
     Expect([defaults integerForKey:NPThemeDefaultsKey] == NPThemeSystem &&
            [defaults integerForKey:NPFontDefaultsKey] == NPFontSystem, @"Appearance defaults to the system.");
     Expect(![NPSession new].wrapsLines, @"Word wrap is off for a new session.");
@@ -478,6 +567,7 @@ int main(void) {
         TestInlineFormatting(editor);
         TestListNesting(editor);
         TestCheckboxes(editor);
+        TestNewCheckboxSorting(editor);
         TestCheckboxCursors(editor);
         TestMarkdownAndSnapshots();
         TestSessionRoundTrip();
