@@ -9,6 +9,7 @@ NSString *const NPCheckboxesDefaultsKey = @"NotepadCheckboxes";
 NSString *const NPSortCompletedDefaultsKey = @"NotepadSortCompleted";
 NSString *const NPRestoreTabsDefaultsKey = @"NotepadRestoreTabs";
 NSString *const NPAlwaysShowTabsDefaultsKey = @"NotepadAlwaysShowTabs";
+NSString *const NPSpellCheckDefaultsKey = @"NotepadSpellCheck";
 
 void NPRegisterSettingsDefaults(NSUserDefaults *defaults) {
     [defaults registerDefaults:@{
@@ -20,6 +21,7 @@ void NPRegisterSettingsDefaults(NSUserDefaults *defaults) {
         NPSortCompletedDefaultsKey: @NO,
         NPRestoreTabsDefaultsKey: @NO,
         NPAlwaysShowTabsDefaultsKey: @NO,
+        NPSpellCheckDefaultsKey: @NO,
     }];
 }
 
@@ -85,18 +87,19 @@ static NSStackView *SettingsSection(NSString *title, NSArray<NSView *> *controls
     NSStackView *sortRow = [NSStackView stackViewWithViews:@[self.sortCompletedButton]];
     sortRow.edgeInsets = NSEdgeInsetsMake(0, 20, 0, 0);
     self.wrapButton = [NSButton checkboxWithTitle:@"Wrap long lines" target:self action:@selector(changeWrap:)];
+    NSButton *spellCheck = [self buttonWithTitle:@"Check spelling as you type" key:NPSpellCheckDefaultsKey];
 
     NSButton *restore = [self buttonWithTitle:@"Restore tabs and drafts on launch" key:NPRestoreTabsDefaultsKey];
     restore.toolTip = @"Saved drafts can still be recovered from the File menu.";
     NSButton *showTabs = [self buttonWithTitle:@"Always show the tab bar" key:NPAlwaysShowTabsDefaultsKey];
     showTabs.toolTip = @"The tab bar still appears when more than one tab is open.";
-    self.featureButtons = @[markdown, checkboxes, self.sortCompletedButton, restore, showTabs];
+    self.featureButtons = @[markdown, checkboxes, self.sortCompletedButton, spellCheck, restore, showTabs];
 
     self.automaticUpdateChecksButton = [NSButton checkboxWithTitle:@"Automatically check for updates"
                                                             target:nil action:nil];
 
     NSStackView *stack = [NSStackView stackViewWithViews:@[
-        SettingsSection(@"Editing", @[markdown, checkboxes, sortRow, self.wrapButton]),
+        SettingsSection(@"Editing", @[markdown, checkboxes, sortRow, self.wrapButton, spellCheck]),
         SettingsSection(@"Tabs & Drafts", @[restore, showTabs]),
         SettingsSection(@"Appearance", @[[self appearanceControls]]),
         SettingsSection(@"Updates", @[self.automaticUpdateChecksButton]),

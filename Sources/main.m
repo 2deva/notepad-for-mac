@@ -112,6 +112,7 @@ static NSDate *FileModificationDate(NSURL *url) {
 @property (nonatomic) BOOL sortsCompletedTasks;
 @property (nonatomic) BOOL restoresTabs;
 @property (nonatomic) BOOL alwaysShowsTabs;
+@property (nonatomic) BOOL spellCheckingEnabled;
 @property (nonatomic, strong) NPTabScroller *tabScroller;
 @property (nonatomic, strong) NSView *tabDocument;
 @property (nonatomic, strong) NSLayoutConstraint *tabWidth;
@@ -330,6 +331,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.sortsCompletedTasks = [defaults boolForKey:NPSortCompletedDefaultsKey];
     self.restoresTabs = [defaults boolForKey:NPRestoreTabsDefaultsKey];
     self.alwaysShowsTabs = [defaults boolForKey:NPAlwaysShowTabsDefaultsKey];
+    self.spellCheckingEnabled = [defaults boolForKey:NPSpellCheckDefaultsKey];
 }
 
 - (void)updateFormattingMenus {
@@ -352,12 +354,28 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
                   sortCompletedTasks:self.sortsCompletedTasks];
 }
 
+- (void)configureSpellChecking:(NSTextView *)text {
+    BOOL enabled = self.spellCheckingEnabled;
+    text.automaticSpellingCorrectionEnabled = NO;
+    text.continuousSpellCheckingEnabled = enabled;
+    if (enabled) {
+        [text checkTextInDocument:nil];
+        return;
+    }
+    if (text.string.length) {
+        [text.layoutManager removeTemporaryAttribute:NSSpellingStateAttributeName
+                                   forCharacterRange:NSMakeRange(0, text.string.length)];
+    }
+}
+
 - (void)applySettings {
     [self readSettings];
     [self applyTheme];
     [self applyEditorTypography];
     for (NSScrollView *scroll in self.editors.allValues) {
-        [self configureEditorFeatures:(NPLiveEditor *)scroll.documentView];
+        NPLiveEditor *editor = (NPLiveEditor *)scroll.documentView;
+        [self configureEditorFeatures:editor];
+        [self configureSpellChecking:editor];
     }
     [self updateFormattingMenus];
     [self updateTabBarVisibility];
@@ -654,6 +672,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [text setSelectedRange:note.selection];
     [text refreshTypingAttributes];
     [text scrollRangeToVisible:note.selection];
+    [self configureSpellChecking:text];
     text.delegate = self;
     self.editors[note.identifier] = scroll;
     return scroll;

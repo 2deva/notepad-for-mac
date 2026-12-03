@@ -296,7 +296,8 @@ static void TestSettingsDefaults(void) {
     NPRegisterSettingsDefaults(defaults);
     Expect(![defaults boolForKey:NPMarkdownDefaultsKey] && ![defaults boolForKey:NPCheckboxesDefaultsKey] &&
            ![defaults boolForKey:NPSortCompletedDefaultsKey] && ![defaults boolForKey:NPRestoreTabsDefaultsKey] &&
-           ![defaults boolForKey:NPAlwaysShowTabsDefaultsKey], @"Feature settings default to off.");
+           ![defaults boolForKey:NPAlwaysShowTabsDefaultsKey] && ![defaults boolForKey:NPSpellCheckDefaultsKey],
+           @"Feature settings default to off.");
     Expect([defaults integerForKey:NPThemeDefaultsKey] == NPThemeSystem &&
            [defaults integerForKey:NPFontDefaultsKey] == NPFontSystem, @"Appearance defaults to the system.");
     Expect(![NPSession new].wrapsLines, @"Word wrap is off for a new session.");
