@@ -202,6 +202,7 @@ static NSAttributedString *EditTaskList(NSAttributedString *document, NPBlockSty
 
     NSMutableAttributedString *result = [[NSMutableAttributedString alloc] initWithString:@""];
     NSUInteger originalStart = paragraphs[first].range.location;
+    BOOL prefixEndsInCR = originalStart > 0 && [document.string characterAtIndex:originalStart - 1] == '\r';
     for (NSUInteger position = 0; position < ordered.count; position++) {
         NPTaskUnit *unit = ordered[position];
         unit.outputLocation = originalStart + result.length;
@@ -209,7 +210,8 @@ static NSAttributedString *EditTaskList(NSAttributedString *document, NPBlockSty
         NSString *separator = separators[position];
         // Keep adjacent CR and LF separators from becoming a single paragraph break.
         if (newTask) {
-            if ([separator hasPrefix:@"\n"] && [result.string hasSuffix:@"\r"]) {
+            if ([separator hasPrefix:@"\n"] &&
+                ([result.string hasSuffix:@"\r"] || (!result.length && prefixEndsInCR))) {
                 separator = @"\r\n";
             } else if ([separator isEqualToString:@"\r"] && position + 1 < ordered.count &&
                        [ordered[position + 1].body.string hasPrefix:@"\n"]) {

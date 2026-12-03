@@ -298,6 +298,25 @@ static void TestNewCheckboxSorting(NPLiveEditor *editor) {
            BlockAt(editor.textStorage, 13) == NPBlockTaskChecked &&
            NPListLevelAt(editor.textStorage, 14) == 1, @"Mixed line endings keep the new checkbox separate from an empty parent.");
 
+    source = @"Notes\r- [x] First\n- [x] Second\r\nAfter\n- [x] Other list";
+    checklist = NPDecodeMarkdownWithListLevel(source, &trailing, &level);
+    [editor loadDocument:checklist trailingBlock:trailing listLevel:level];
+    Select(editor, NSMaxRange([editor.string rangeOfString:@"First"]));
+    [editor.tabUndoManager removeAllActions];
+    originalSelection = editor.selectedRange;
+
+    Perform(editor, ^{ [editor insertNewline:nil]; });
+    NSString *boundaryExpected = @"Notes\r- [ ] \r\n- [x] First\n- [x] Second\r\nAfter\n- [x] Other list";
+    Expect([NPEncodeMarkdownWithListLevel(editor.textStorage, TrailingBlock(editor), TrailingLevel(editor))
+           isEqualToString:boundaryExpected], @"A sorted insertion after a bare CR keeps the new item and the surrounding text.");
+    Expect(NSEqualRanges(editor.selectedRange, NSMakeRange(6, 0)) &&
+           BlockAt(editor.textStorage, editor.selectedRange.location) == NPBlockTaskUnchecked,
+           @"The caret starts the new checkbox at the mixed line ending boundary.");
+    [editor.tabUndoManager undo];
+    Expect([NPEncodeMarkdownWithListLevel(editor.textStorage, TrailingBlock(editor), TrailingLevel(editor))
+           isEqualToString:source] && NSEqualRanges(editor.selectedRange, originalSelection),
+           @"Undo restores the surrounding line endings and the original caret.");
+
     source = @"- [x] Parent\n    - [x] Subtask\n        - [ ] Child\n\n- [x] Other list";
     checklist = NPDecodeMarkdownWithListLevel(source, &trailing, &level);
     [editor loadDocument:checklist trailingBlock:trailing listLevel:level];
